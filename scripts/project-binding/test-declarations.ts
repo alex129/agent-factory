@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 export const UNIT_TEST_ID = 'unit';
 
 export type EnvironmentTest = {
@@ -16,7 +18,7 @@ export type EnvironmentTest = {
 
 export type TestedEnvironment = { id: string; checks?: string[]; tests: EnvironmentTest[] };
 
-export type UnitTests = { environment: string; files: string[]; run?: string; run_file: string; unit_projects?: string[] };
+export type UnitTests = { environment: string; files: string[]; run?: string; run_file: string; unit_projects?: string[]; dir?: string };
 
 export type DeclaredTestKind = {
 	id: string;
@@ -33,6 +35,10 @@ export type DeclaredTestKind = {
 
 export function unitTestOf(environment: Pick<TestedEnvironment, 'tests'>) {
 	return environment.tests.find((test) => test.id === UNIT_TEST_ID);
+}
+
+export function underKindGlobs(environment: Pick<TestedEnvironment, 'tests'>, file: string) {
+	return environment.tests.some((test) => test.id !== UNIT_TEST_ID && test.files.some((glob) => posix.matchesGlob(file, glob)));
 }
 
 export function gateCommands(environment: Pick<TestedEnvironment, 'checks' | 'tests'>): string[] {

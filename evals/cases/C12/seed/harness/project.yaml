@@ -27,6 +27,7 @@ environments:
         names: [shared-schemas]
     checks:
       - pnpm biome lint apps/api/
+      - pnpm --filter api exec vitest run <file>
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -42,6 +43,7 @@ environments:
         run: pnpm test
         run_file: pnpm --filter <pkg> exec vitest run <file>
         unit_projects: []
+        dir: apps/api
 
   - id: web
     label: Web
@@ -61,6 +63,7 @@ environments:
         names: [shared-schemas]
     checks:
       - pnpm biome check apps/web
+      - pnpm --filter web exec vitest run <file>
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -78,6 +81,7 @@ environments:
         run: pnpm test
         run_file: pnpm --filter <pkg> exec vitest run <file>
         unit_projects: []
+        dir: apps/web
 
   - id: storefront
     label: Storefront (web)
@@ -97,6 +101,7 @@ environments:
         names: [ui-evidence]
     checks:
       - pnpm biome check apps/storefront
+      - pnpm --filter storefront exec vitest run <file>
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -114,6 +119,7 @@ environments:
         run: pnpm test
         run_file: pnpm --filter <pkg> exec vitest run <file>
         unit_projects: []
+        dir: apps/storefront
       - id: ui-evidence
         files:
           - apps/storefront/src/**/*.evidence.test.ts
@@ -192,7 +198,8 @@ environments:
     skills:
       - topic: schemas and helpers
         names: [shared-schemas]
-    checks: []
+    checks:
+      - pnpm --filter @fixture/shared exec vitest run <file>
     batch:
       green_batches: '1'
       strategy: 'contract → red → Models+Schemas → close'
@@ -208,6 +215,7 @@ environments:
         run: pnpm test
         run_file: pnpm --filter <pkg> exec vitest run <file>
         unit_projects: []
+        dir: packages/shared
 
 tests:
   support:

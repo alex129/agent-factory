@@ -30,6 +30,10 @@ Run the commands of every environment you were given, and only those. Independen
 {{project-block:environment-checks}}
 
 - **Checks of a test kind**: when the block created or modified files of a kind of the `test-kinds` table (its `Files` column), run the kind's `Checks` once, with `<files>` the block's created or modified files of that kind, as repo-relative paths, committed or not. They are static and need no container; a check that reads UI captures reads those the evidence run left.
+- **Unit file paths.** When the row of an environment has a `Dir`, the `<file>` paths of its `Unit file run`, the solo re-run included, are relative to that folder; your report keeps repo-relative paths. The wrapper also strips the folder from a repo-relative path and drops, printing them, the files outside it.
+- **Affected test files.** When your prompt lists `Affected test files`, add them to the `<file>` of the environment's check that is its unit file command, one `<file>` per listed file, so that command runs once. Only when no check is that command, run them with the `Unit file run` of the environment. Either way through the wrapper.
+- **Not run.** An output `not run — no unit test file` means the command did not run: report it as `not run`, neither PASS nor FAIL.
+- **Refused command.** A command the wrapper or a hook refuses over its file paths is no result: correct the path and run it once more.
 - **Through the wrapper.** Every environment command and every kind check runs as `node .agent-factory/bin/run-state.mjs verify gate -- <command>`, the command written exactly as the table gives it, with the placeholders filled. The wrapper runs the command, prints its output, exits with its exit code and records the outcome against the current tree in the run record, which is what the orchestrator's `end=approved` needs; a hook refuses a declared command that is not wrapped, and the wrapper refuses a command no table declares. When the run has no run record (the nightly-repair routine), the wrapper only runs the command and records nothing.
 
 These checks are static, need no container and run on every run; a FAIL is reported like any other command.
@@ -54,7 +58,7 @@ A shell call is limited to 600000 ms: one call per suite, and a suite that does 
 
 **Verdict.** PASS or FAIL comes from the command's exit code and its full output, never from a truncated capture.
 
-**No retry.** Each command runs once. A FAIL is recorded as it is; you never re-run it, change its arguments, or skip, edit or fix anything to make it pass. The orchestrator decides what follows. The one exception: a failure whose output cannot be read whole, or does not identify the failing test, is re-run ONCE with the same command before you report it. The second exception: when a command that runs a unit suite (a unit-suite command of an environment's row; never a test kind, the final run, a typecheck or a lint) fails and its output identifies the failing test files, you re-run ONCE, alone, only those files: one scoped run of just those files with the `Unit file run` command of that environment's row of `environment-checks` (one file per `<file>`, as declared), run directly and not through the verify wrapper, no argument changed beyond the file scoping. A passing suite gets no extra run, you never repeat the full suite and never use a random order. You report each failed file as «falla también solo» or «pasa solo» and never classify it as the block's or foreign. The third exception: in the final run, a suite whose start fails because of the environment (an image pull or 429, the Testcontainers runtime not starting, no file of the block in the error) is retried ONCE with the same command after ~60 s; when it fails again, it is `not run — <reason>` as above. A start failure caused by the block stays a FAIL with no retry.
+**No retry.** Each command runs once. A FAIL is recorded as it is; you never re-run it, change its arguments, or skip, edit or fix anything to make it pass. The orchestrator decides what follows. The one exception: a failure whose output cannot be read whole, or does not identify the failing test, is re-run ONCE with the same command before you report it. The second exception: when a command that runs a unit suite (a unit-suite command of an environment's row; never a test kind, the final run, a typecheck or a lint) fails and its output identifies the failing test files, you re-run ONCE, alone, only those files: one scoped run of just those files with the `Unit file run` command of that environment's row of `environment-checks` (one file per `<file>`, as declared), run directly and not through the verify wrapper (through it when the command is also one of the row's checks), no argument changed beyond the file scoping. A passing suite gets no extra run, you never repeat the full suite and never use a random order. You report each failed file as «falla también solo» or «pasa solo» and never classify it as the block's or foreign. The third exception: in the final run, a suite whose start fails because of the environment (an image pull or 429, the Testcontainers runtime not starting, no file of the block in the error) is retried ONCE with the same command after ~60 s; when it fails again, it is `not run — <reason>` as above. A start failure caused by the block stays a FAIL with no retry.
 
 ## Report
 
@@ -70,7 +74,7 @@ Write the report at your report path:
 ### Commands
 | Command | Result | Output tail |
 |---------|--------|-------------|
-| `{command}` | {PASS / FAIL} | see below |
+| `{command}` | {PASS / FAIL / not run} | see below |
 
 #### `{command}`
 ```text

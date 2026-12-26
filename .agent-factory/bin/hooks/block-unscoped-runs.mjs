@@ -66,7 +66,7 @@ function projectRoot(payload, env) {
 
 // hooks/lib/scoped-runs.ts
 import { readFileSync as readFileSync2 } from "node:fs";
-import { posix } from "node:path";
+import { posix as posix2 } from "node:path";
 
 // hooks/lib/shell-words.ts
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -277,6 +277,21 @@ function singleSimpleCommand(command) {
   return parts.length === 1 ? words(parts[0]) : void 0;
 }
 
+// hooks/lib/unit-dir.ts
+import { existsSync } from "node:fs";
+import { join, posix } from "node:path";
+var matchesAny = (path, globs) => globs.some((glob) => posix.matchesGlob(path, glob));
+var hasUnit = (environment) => environment.unit !== void 0;
+function pathUnderDir(root, dir, file) {
+  if (existsSync(join(root, dir, file))) return file;
+  const prefix = `${posix.join(dir, "/")}`;
+  return file.startsWith(prefix) && existsSync(join(root, file)) ? file.slice(prefix.length) : void 0;
+}
+function isUnitTestUnderDir(root, { dir = "", files }, file) {
+  const kept = pathUnderDir(root, dir, file);
+  return kept !== void 0 && matchesAny(posix.join(dir, kept), files);
+}
+
 // hooks/lib/scoped-runs.ts
 var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
 var FILE_WITH_EXTENSION = /\.[A-Za-z0-9]+$/;
@@ -288,37 +303,50 @@ function assertBindingShape(binding) {
   if (!valid) throw new Error(`${BINDING_RELATIVE_PATH} does not have the expected shape`);
 }
 function loadAgentFactoryBinding(root) {
-  const binding = JSON.parse(readFileSync2(posix.join(root.replaceAll("\\", "/"), BINDING_RELATIVE_PATH), "utf8"));
+  const binding = JSON.parse(readFileSync2(posix2.join(root.replaceAll("\\", "/"), BINDING_RELATIVE_PATH), "utf8"));
   assertBindingShape(binding);
   return binding;
 }
-var matchesAny = (path, globs) => globs.some((glob) => posix.matchesGlob(path, glob));
 function isKindFile(binding, file) {
   const bases = ["", ...binding.environments.flatMap((environment) => environment.paths)];
   return binding.tests.kinds.some(
     (kind) => bases.some((base) => {
-      const candidate = posix.join(base, file);
-      return matchesAny(candidate, kind.files) || kind.dir !== void 0 && matchesAny(posix.join(kind.dir, candidate), kind.files);
+      const candidate = posix2.join(base, file);
+      return matchesAny(candidate, kind.files) || kind.dir !== void 0 && matchesAny(posix2.join(kind.dir, candidate), kind.files);
     })
   );
 }
-function unitFileAllowed(binding, { paths, unit }, captures, file) {
-  if (file.endsWith("/") || GLOB_WILDCARD.test(file) || !FILE_WITH_EXTENSION.test(posix.basename(file)) || isKindFile(binding, file)) return false;
-  return paths.some((path) => matchesAny(posix.join(path, file), unit.files)) && (captures.unit === void 0 || (unit.unit_projects ?? []).includes(captures.unit));
+function unitFileExists({ root, environment: { paths, unit } }, file) {
+  if (unit.dir === void 0) return paths.some((path) => matchesAny(posix2.join(path, file), unit.files));
+  return !file.startsWith(posix2.join(unit.dir, "/")) && isUnitTestUnderDir(root, unit, file);
 }
-var hasUnit = (environment) => environment.unit !== void 0;
+function unitFileAllowed(binding, target, file) {
+  if (file.endsWith("/") || GLOB_WILDCARD.test(file) || !FILE_WITH_EXTENSION.test(posix2.basename(file))) return false;
+  const { unit } = target.environment;
+  if (isKindFile(binding, file) || unit.dir !== void 0 && isKindFile(binding, posix2.join(unit.dir, file))) return false;
+  const project = target.captures.unit;
+  return unitFileExists(target, file) && (project === void 0 || (unit.unit_projects ?? []).includes(project));
+}
 function unitRunFiles(binding) {
   const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
   return [...new Set(runs)].filter((run) => typeof run === "string");
 }
-function unitRunAllowed(binding, argv) {
+function unitRunAllowed(binding, argv, root) {
   return binding.environments.filter(hasUnit).some((environment) => {
-    const matched = matchTemplate(environment.unit.run_file, argv);
-    return matched !== void 0 && matched.files.length > 0 && matched.files.every((file) => unitFileAllowed(binding, environment, matched, file));
+    const captures = matchTemplate(environment.unit.run_file, argv);
+    if (captures === void 0 || captures.files.length === 0) return false;
+    return captures.files.every((file) => unitFileAllowed(binding, { root, environment, captures }, file));
   });
 }
+function relativeHint(binding, argv) {
+  const dirs = binding.environments.filter(hasUnit).filter(({ unit }) => unit.dir !== void 0 && matchTemplate(unit.run_file, argv) !== void 0).map(({ unit }) => `\`${unit.dir}\``);
+  if (dirs.length === 0) return "";
+  return `
+
+The files of a unit run are relative to ${[...new Set(dirs)].join(" or ")} and must be unit test files that exist there.`;
+}
 function kindFilesAllowed(kind, files) {
-  return files.every((file) => matchesAny(posix.join(kind.dir ?? "", file), kind.files));
+  return files.every((file) => matchesAny(posix2.join(kind.dir ?? "", file), kind.files));
 }
 function kindsFor(binding) {
   return binding.tests.kinds.filter((kind) => kind.captures || kind.in_session);
@@ -336,8 +364,8 @@ function allowedFormsMessage(binding, role) {
   return `the ${role} may run only, as a single command with no chaining, pipes, redirects or substitutions:
 ${forms(binding).map((form) => `  ${form}`).join("\n")}`;
 }
-function isAllowed(binding, argv) {
-  if (unitRunAllowed(binding, argv)) return true;
+function isAllowed(binding, argv, root) {
+  if (unitRunAllowed(binding, argv, root)) return true;
   if (matchTemplate(binding.tests.verification.package_typecheck, argv)) return true;
   const kindAllowed = kindsFor(binding).some((kind) => {
     const matched = matchTemplate(kind.run, argv);
@@ -349,16 +377,17 @@ function isAllowed(binding, argv) {
     return matched !== void 0 && matched.files.length > 0 && matched.files.every((file) => FILE_WITH_EXTENSION.test(file));
   });
 }
-function decideScopedRun(binding, role, command) {
+function decideScopedRun(binding, role, command, root = process.cwd()) {
   const argv = singleSimpleCommand(command);
-  if (argv !== void 0 && isAllowed(binding, argv)) return { allowed: true };
+  if (argv !== void 0 && isAllowed(binding, argv, root)) return { allowed: true };
+  const hint = argv === void 0 ? "" : relativeHint(binding, argv);
   return {
     allowed: false,
     message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}
 
 Command rejected: ${command}
 
-Scoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, the suites of the test kinds all belong to the orchestrator.`
+Scoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, the suites of the test kinds all belong to the orchestrator.${hint}`
   };
 }
 
@@ -425,13 +454,14 @@ function decide(input, role) {
   const payload = parsePayload(input);
   const command = textOf(valueAt(payload, "tool_input", "command"));
   if (command === "" || isBiomeWrite(command) || !isBlockedVerification(normalizeCommand(command))) return void 0;
+  const root = projectRoot(payload, process.env);
   let binding;
   try {
-    binding = loadAgentFactoryBinding(projectRoot(payload, process.env));
+    binding = loadAgentFactoryBinding(root);
   } catch {
     return `Blocked: ${bindingUnavailableMessage}`;
   }
-  const verdict = decideScopedRun(binding, role, command);
+  const verdict = decideScopedRun(binding, role, command, root);
   return verdict.allowed ? void 0 : `Blocked: ${verdict.message}`;
 }
 if (isEntry(import.meta.url)) {

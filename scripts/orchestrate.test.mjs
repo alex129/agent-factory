@@ -119,7 +119,7 @@ function writePlan(root, plan) {
 	write(root, '.agent-runs/plan_none.md', `# Plan\n\n\`\`\`json plan\n${text}\n\`\`\`\n`);
 }
 
-function createRun({ plan = planOf(), binding, environments = ['backend'], script, baseFiles = {} } = {}) {
+function createRun({ plan = planOf(), binding, environments = ['backend'], script, baseFiles = {}, manualBlast = false } = {}) {
 	const root = createProjectWithoutCore();
 	if (binding) editBinding(root, binding);
 	git(root, 'config', 'user.email', 'test@example.com');
@@ -146,7 +146,7 @@ function createRun({ plan = planOf(), binding, environments = ['backend'], scrip
 	assert.equal(result.code, 0, result.stderr);
 	for (const environment of environments) write(root, `.agent-runs/digest_none_${environment}.md`, `## Intent\n${environment}\n`);
 	if (plan !== null) writePlan(root, plan);
-	return { root, modes: createModes(), script };
+	return { root, modes: createModes(), script, manualBlast };
 }
 
 function spawnEngine(script, cwd, args) {
@@ -160,7 +160,17 @@ function orchestrate(run, ...args) {
 	return { ...result, all: `${result.stdout}\n${result.stderr}` };
 }
 
-const next = (run) => orchestrate(run, 'next', '--modes', run.modes, ...(run.flags ?? []));
+const ANSWER_BLAST = '.agent-runs/answer_blast.md';
+const NO_AFFECTED_TEST = '## Tests\n\nNone — the block affects no test\n';
+const engineNext = (run) => orchestrate(run, 'next', '--modes', run.modes, ...(run.flags ?? []));
+
+function next(run) {
+	const result = engineNext(run);
+	const halted = /^Step: blast-radius /m.test(result.stdout) && !existsSync(join(run.root, ANSWER_BLAST));
+	if (run.manualBlast || !halted) return result;
+	write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
+	return engineNext(run);
+}
 
 const panel = (run, change, round, base) =>
 	orchestrate(run, 'panel', '--change', change, '--round', String(round), '--base', base, '--modes', run.modes);
@@ -333,8 +343,8 @@ function reviewed(findings, options) {
 	return { run, result: okNext(run) };
 }
 
-function changesRequested() {
-	const { run, result } = reviewed([finding('CRITICAL')]);
+function changesRequested(options) {
+	const { run, result } = reviewed([finding('CRITICAL')], options);
 	const verifier = launchOf(result, 'finding-verifier');
 	submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 	return { run, result: okNext(run) };
@@ -456,14 +466,16 @@ describe('next: plan and first launch', () => {
 
 describe('next: developer replies', () => {
 	test('should delete the lock, commit the reported files as green and launch the verify-runner when the cycle is done', () => {
-		const { run, result } = cycleDone();
+		const { run, result: halted } = cycleDone({ manualBlast: true });
+		write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
+		const result = okNext(run);
 
 		assert.equal(existsSync(join(run.root, LOCK)), false);
 		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — green (EVAL-1)');
 		assert.equal(git(run.root, 'show', '--name-only', '--format=', 'HEAD'), PRODUCTION);
 		assert.ok(metricsOf(run).includes(`batch green ${git(run.root, 'rev-parse', 'HEAD')}`), metricsOf(run).join('\n'));
 		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
-		assert.match(result.stdout, /^Run: git push /m);
+		assert.match(halted.stdout, /^Run: git push /m);
 	});
 
 	test('should commit an exempt entry as contract when its cycle is done', () => {
@@ -539,6 +551,10 @@ describe('next: developer replies', () => {
 const BLAST_SENTENCE =
 	'Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.';
 
+const OUTSIDE_FILE = 'apps/api/src/orders/invoice.ts';
+const OUTSIDE_CONSUMER = { [OUTSIDE_FILE]: "import { total } from './total';\n\nexport const invoice = total;\n" };
+const WEB_CONSUMER = 'apps/web/src/invoice.ts';
+
 const blastSectionOf = (run) => read(run.root, '.agent-runs/digest_none_backend.md').split('## Location knowledge (step 7.8)\n')[1] ?? '';
 
 describe('next: verification and blast radius', () => {
@@ -582,9 +598,17 @@ describe('next: verification and blast radius', () => {
 	});
 
 	test('should list a deleted file as deleted and still ask for a decision when the block deletes one', () => {
-		const { run, result } = verified('PASS', { arrange: (run) => rmSync(join(run.root, EXISTING)) });
+		const { run, result } = cycleDone({ manualBlast: true, arrange: (run) => rmSync(join(run.root, EXISTING)) });
 
 		assert.ok(blastSectionOf(run).includes(`${EXISTING}: deleted`), blastSectionOf(run));
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+	});
+
+	test('should halt at the blast radius when ctx fails on a changed file', () => {
+		const link = `${dirname(PRODUCTION)}/linked`;
+
+		const { result } = cycleDone({ manualBlast: true, created: [link], arrange: (run) => symlinkSync('.', join(run.root, link)) });
+
 		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
 	});
 
@@ -609,10 +633,107 @@ describe('next: verification and blast radius', () => {
 		assert.equal(blastSectionOf(run), 'already written\n');
 	});
 
-	test('should append the consumers to the digest and launch the panel with no fragment when nothing is deleted and there is no graph', () => {
-		const { run, result } = verified('PASS');
+	test('should halt at the blast radius before the first verification when an unchanged file of the environment uses a changed one', () => {
+		const { run, result } = cycleDone({ manualBlast: true, baseFiles: OUTSIDE_CONSUMER });
 
 		assert.match(read(run.root, '.agent-runs/digest_none_backend.md'), /^## Location knowledge \(step 7\.8\)$/m);
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+		assert.deepEqual(launchesRecorded(run, /^launch verify_run/), []);
+	});
+
+	test('should halt at the blast radius when an unchanged file of another environment uses a changed one', () => {
+		const consumer = "import { total } from '../../api/src/orders/total';\n\nexport const invoice = total;\n";
+
+		const { result } = cycleDone({ manualBlast: true, baseFiles: { [WEB_CONSUMER]: consumer } });
+
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should not halt when the only consumers of the new files are changed files or files of no environment', () => {
+		const outside = 'tools/report.ts';
+		const report = "import { total } from '../apps/api/src/orders/total';\n\nexport const report = total;\n";
+
+		const { run, result } = cycleDone({
+			manualBlast: true,
+			baseFiles: { [outside]: report },
+			created: [OUTSIDE_FILE],
+			arrange: (run) => write(run.root, OUTSIDE_FILE, OUTSIDE_CONSUMER[OUTSIDE_FILE]),
+		});
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.match(blastSectionOf(run), /^apps\/api\/src\/orders\/invoice\.ts$/m);
+		assert.ok(metricsOf(run).includes('accept blast_unasked'), metricsOf(run).join('\n'));
+	});
+
+	test('should not halt when the only consumer of a changed file is a generated file the block also wrote', () => {
+		const directory = dirname(PRODUCTION);
+		const generated = `${directory}/generated.ts`;
+		const attributes = `${directory}/.gitattributes`;
+
+		const { run, result } = cycleDone({
+			manualBlast: true,
+			created: [generated, attributes],
+			arrange: (run) => {
+				write(run.root, attributes, 'generated.ts linguist-generated\n');
+				write(run.root, generated, "import { total } from './total';\n\nexport const built = total;\n");
+			},
+		});
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.doesNotMatch(result.stdout, /^FRAGMENT blast-radius$/m);
+		assert.ok(metricsOf(run).includes('accept blast_unasked'), metricsOf(run).join('\n'));
+		assert.ok(!blastSectionOf(run).includes(`## file ${generated}`), blastSectionOf(run));
+	});
+
+	test('should not halt and should run the tests when the only unchanged consumers are unit tests', () => {
+		const { run, result } = cycleDone({ manualBlast: true, baseFiles: { [MOBILE_TEST]: CONSUMER_TEST } });
+
+		assert.deepEqual(launchNamesOf(result), ['verify_run1_backend', 'verify_run1_mobile']);
+		assert.match(textOf(run, result, 'verify_run1_mobile'), /^Affected test files:\n- apps\/mobile\/src\/total\.test\.ts$/m);
+	});
+
+	test('should not halt in the middle of the verification when a fix adds an outside consumer', () => {
+		const { run, result } = cycleDone({ manualBlast: true });
+		verifyReport(run, launchOf(result, 'verify-runner'), 'FAIL');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, 'apps/api/src/orders/extra.ts', "import { legacyTotal } from './legacy';\n\nexport const extra = legacyTotal;\n");
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		write(run.root, OUTSIDE_FILE, OUTSIDE_CONSUMER[OUTSIDE_FILE]);
+		git(run.root, 'add', '--', OUTSIDE_FILE);
+		git(run.root, 'commit', '--quiet', '-m', 'outside');
+		submit(run, fix, fixReport());
+
+		const second = okNext(run);
+		const repeated = okNext(run);
+
+		assert.deepEqual(rolesOf(second.stdout), ['verify-runner']);
+		assert.deepEqual(rolesOf(repeated.stdout), ['verify-runner']);
+		assert.equal(metricsOf(run).filter((line) => line === 'accept blast_unasked').length, 1, metricsOf(run).join('\n'));
+	});
+
+	test('should halt again when next is repeated before the blast radius is answered', () => {
+		const { run } = cycleDone({ manualBlast: true, baseFiles: OUTSIDE_CONSUMER });
+
+		const again = okNext(run);
+
+		assert.match(again.stdout, /^FRAGMENT blast-radius$/m);
+		assert.equal(metricsOf(run).includes('accept blast_unasked'), false, metricsOf(run).join('\n'));
+	});
+
+	test('should print the blast radius step when the block renames a file', () => {
+		const { result } = cycleDone({
+			manualBlast: true,
+			arrange: (run) => git(run.root, 'mv', EXISTING, 'apps/api/src/orders/older.ts'),
+		});
+
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+	});
+
+	test('should verify and then launch the panel with no fragment once the blast radius is answered', () => {
+		const { run, result } = verified('PASS');
+
 		assert.doesNotMatch(result.stdout, /FRAGMENT/);
 		assert.deepEqual(rolesOf(result.stdout), ['reviewer']);
 		for (const line of [/^verify end /, /^review start /, /^round 1 first start /])
@@ -622,8 +743,20 @@ describe('next: verification and blast radius', () => {
 			);
 	});
 
-	test('should print the blast radius step after appending the consumers when the binding has a graph', () => {
-		const { run, result } = verified('PASS', {
+	test('should not halt at the blast radius when the block changes no file of an environment', () => {
+		const exempt = backendEntry({ exempt: true, red: [] });
+		const { run, launch } = startCycle({ plan: planOf({ envs: [exempt] }), manualBlast: true });
+		write(run.root, 'notes/total.md', 'total\n');
+		submit(run, launch, cycleReport({ created: ['notes/total.md'] }));
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+	});
+
+	test('should print the blast radius step before any verification when the binding has a graph', () => {
+		const { run, result } = cycleDone({
+			manualBlast: true,
 			binding: (binding) => {
 				binding.graph = { setup: 'true' };
 			},
@@ -631,10 +764,12 @@ describe('next: verification and blast radius', () => {
 
 		assert.match(read(run.root, '.agent-runs/digest_none_backend.md'), /^## Location knowledge \(step 7\.8\)$/m);
 		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
 	});
 
 	test('should print the blast radius step when the block deletes a symbol', () => {
-		const { result } = verified('PASS', {
+		const { result } = cycleDone({
+			manualBlast: true,
 			arrange: (run) => write(run.root, EXISTING, 'function legacyTotal() {\n\treturn 0;\n}\n'),
 		});
 
@@ -3078,5 +3213,739 @@ describe('unstack', () => {
 		git(scene.run.root, 'checkout', '--quiet', '-b', 'other');
 
 		assertRefused(scene, unstackArgs(scene.run, scene.blocker, scene.merged), /branch eval-1/);
+	});
+});
+
+const MOBILE_TEST = 'apps/mobile/src/total.test.ts';
+const WEB_TEST = 'apps/web/src/total.test.ts';
+const CONSUMER_TEST = `import { total } from '../../api/src/orders/total';\n\nexport const seen = total;\n`;
+const BACKEND_PASS = [['PASS', 'pnpm test']];
+const mobileRun = (file = MOBILE_TEST) => `pnpm --filter mobile exec vitest run ${file}`;
+
+const answerTests = (run, ...files) => write(run.root, ANSWER_BLAST, `## Tests\n\n${files.map((file) => `- ${file}`).join('\n')}\n`);
+
+const launchNamed = (result, name) => {
+	const launch = launchesOf(result.stdout).find((entry) => entry.name === name);
+	assert.ok(launch, `no launch ${name}: ${result.all}`);
+	return launch;
+};
+
+const textOf = (run, result, name) => read(run.root, launchNamed(result, name).file);
+
+function runnerReport(run, launch, commands) {
+	const rows = commands.map(([outcome, command]) => `| \`${command}\` | ${outcome} | see below |`);
+	submit(run, launch, `Status: done\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n${rows.join('\n')}\n`);
+	const tree = worktreeTree(run);
+	if (commands.length > 0) appendMetrics(run, ...commands.map(([outcome, command]) => `verify gate ${outcome} ${tree} ${command}`));
+}
+
+function runnerReports(run, result, byName) {
+	for (const [name, commands] of Object.entries(byName)) runnerReport(run, launchNamed(result, name), commands);
+}
+
+function listedRun({ files = [MOBILE_TEST], baseFiles = {}, ...options } = {}) {
+	const listed = Object.fromEntries(files.map((file) => [file, 'export const seen = 1;\n']));
+	const { run } = cycleDone({ manualBlast: true, baseFiles: { ...listed, ...OUTSIDE_CONSUMER, ...baseFiles }, ...options });
+	answerTests(run, ...files);
+	return { run, result: okNext(run) };
+}
+
+const COVERED = { verify_run1_backend: BACKEND_PASS, verify_run1_mobile: [['PASS', mobileRun()]] };
+
+function deleteInFix(run, result, file) {
+	const fix = launchOf(result, 'developer');
+	rmSync(join(run.root, file));
+	submit(run, fix, fixReport().replace('- Modified: ', `- Deleted: ${file}\n- Modified: `));
+}
+
+describe('next: the affected tests of the blast radius', () => {
+	const refusals = [
+		['has no Tests section', '## Notes\n', /## Tests/],
+		['says None with no reason', '## Tests\n\nNone\n', /reason/i],
+		['lists a file that does not exist', '## Tests\n\n- apps/web/src/gone.test.ts\n', /apps\/web\/src\/gone\.test\.ts/],
+		['lists a file outside every unit glob', `## Tests\n\n- ${EXISTING}\n`, /legacy\.ts/],
+	];
+	for (const [name, answer, cause] of refusals) {
+		test(`should refuse and launch nothing when the blast answer ${name}`, () => {
+			const { run } = cycleDone({ manualBlast: true, baseFiles: OUTSIDE_CONSUMER });
+			write(run.root, ANSWER_BLAST, answer);
+
+			const result = next(run);
+
+			assert.equal(result.code, 1, result.stdout);
+			assert.match(result.stderr, cause);
+			assert.match(result.stderr, /answer_blast\.md/);
+			assert.deepEqual(launchesRecorded(run, /^launch verify_run/), []);
+		});
+	}
+
+	test('should add the test files among the consumers of the changed code to the listed tests', () => {
+		const consumer = 'apps/api/src/orders/invoice.test.ts';
+
+		const { run } = cycleDone({ baseFiles: { [consumer]: "import { total } from './total';\n\nexport const seen = total;\n" } });
+
+		assert.match(read(run.root, '.agent-runs/blast_tests.md'), /apps\/api\/src\/orders\/invoice\.test\.ts/);
+	});
+
+	const kindFiles = [
+		['that the unit globs also match', 'apps/mobile/src/total.evidence.test.ts'],
+		['that only the globs of the kind match', 'apps/mobile/src/total.e2e.ts'],
+	];
+	const withMobileKind = (binding) =>
+		binding.environments
+			.find((environment) => environment.id === 'mobile')
+			.tests.push({
+				id: 'ui-evidence',
+				files: ['apps/mobile/src/**/*.evidence.test.ts', 'apps/mobile/src/**/*.e2e.ts'],
+				skill: 'ui-evidence',
+				run_file: 'pnpm --filter mobile exec playwright test <file>…',
+				captures: false,
+				in_session: false,
+			});
+
+	for (const [name, file] of kindFiles) {
+		test(`should neither list nor halt for a consumer of a test kind ${name}`, () => {
+			const { run, result } = cycleDone({ manualBlast: true, binding: withMobileKind, baseFiles: { [file]: CONSUMER_TEST } });
+
+			assert.equal(read(run.root, '.agent-runs/blast_tests.md'), '');
+			assert.deepEqual(launchNamesOf(result), ['verify_run1_backend']);
+		});
+
+		test(`should refuse a file of a test kind ${name} in the Tests section of the blast answer`, () => {
+			const { run } = cycleDone({
+				manualBlast: true,
+				binding: withMobileKind,
+				baseFiles: { ...OUTSIDE_CONSUMER, [file]: CONSUMER_TEST },
+			});
+			answerTests(run, file);
+
+			const result = next(run);
+
+			assert.equal(result.code, 1, result.stdout);
+			assert.ok(result.stderr.includes(file), result.stderr);
+			assert.deepEqual(launchesRecorded(run, /^launch verify_run/), []);
+		});
+	}
+
+	test('should leave out and not refuse a consumer test of the engine list that does not exist', () => {
+		const { run } = cycleDone({ manualBlast: true, baseFiles: OUTSIDE_CONSUMER });
+		write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
+		write(run.root, '.agent-runs/blast_tests.md', 'apps/mobile/src/gone.test.ts\n');
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['verify_run1_backend']);
+	});
+
+	test('should verify the environment of a listed test outside the plan and name no digest that does not exist', () => {
+		const { run, result } = listedRun();
+
+		assert.deepEqual(launchNamesOf(result), ['verify_run1_backend', 'verify_run1_mobile']);
+		assert.match(textOf(run, result, 'verify_run1_backend'), /^Digest: \.agent-runs\/digest_none_backend\.md$/m);
+		assert.doesNotMatch(textOf(run, result, 'verify_run1_mobile'), /^Digest:/m);
+	});
+
+	test('should carry the affected test files only to an environment without a whole unit run', () => {
+		const { run, result } = listedRun({ files: [MOBILE_TEST, WEB_TEST] });
+
+		assert.match(textOf(run, result, 'verify_run1_mobile'), /^Affected test files:\n- apps\/mobile\/src\/total\.test\.ts$/m);
+		assert.doesNotMatch(textOf(run, result, 'verify_run1_web'), /Affected test files/);
+		assert.doesNotMatch(textOf(run, result, 'verify_run1_backend'), /Affected test files/);
+	});
+
+	test('should approve in round 1 with no fix when every listed test was run', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, COVERED);
+		const review = okNext(run);
+		submit(run, launchOf(review, 'reviewer'), reviewReport());
+		writeSummary(run);
+
+		const delivery = okNext(run);
+
+		assert.deepEqual(launchNamesOf(delivery), ['deliver']);
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+		assert.ok(metricsOf(run).includes('accept tests_run1_ok'), metricsOf(run).join('\n'));
+		assert.match(read(run.root, RESULT_FILE), /^Verdict: APPROVED$/m);
+	});
+
+	test('should verify the environment of a listed test in a fix round', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, COVERED);
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport([finding('CRITICAL')]));
+		const verifier = launchOf(okNext(run), 'finding-verifier');
+		submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		okNext(run);
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		submit(run, fix, fixReport());
+
+		const verification = okNext(run);
+
+		assert.deepEqual(launchNamesOf(verification), ['verify_run2_backend', 'verify_run2_mobile']);
+	});
+
+	test('should verify the environment of a listed test in the end run', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, COVERED);
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		writeSummary(run);
+
+		const check = okNext(run);
+
+		assert.deepEqual(launchNamesOf(check), ['verify_run2_backend', 'verify_run2_mobile']);
+	});
+
+	test('should record no end approved while an end run leaves a listed test unrun and add nothing when next is repeated', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, COVERED);
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		writeSummary(run);
+		const uncovered = { verify_run2_backend: BACKEND_PASS, verify_run2_mobile: [] };
+		runnerReports(run, okNext(run), uncovered);
+
+		const again = okNext(run);
+
+		assert.deepEqual(launchNamesOf(again), ['verify_run3_backend', 'verify_run3_mobile']);
+		assert.equal(metricsOf(run).includes('end approved'), false, metricsOf(run).join('\n'));
+		runnerReports(run, again, { verify_run3_backend: BACKEND_PASS, verify_run3_mobile: [] });
+		next(run);
+		const record = metricsOf(run);
+		next(run);
+		assert.deepEqual(metricsOf(run), record);
+		assert.equal(record.filter((line) => line === 'end early').length, 1, record.join('\n'));
+		assert.equal(record.includes('end approved'), false, record.join('\n'));
+	});
+
+	for (const [name, commands] of [
+		['nothing names it', []],
+		['only a lint command names it', [['PASS', `pnpm biome lint ${MOBILE_TEST}`]]],
+	]) {
+		test(`should run again with no developer and stop the second time when a listed test is not run because ${name}`, () => {
+			const { run, result } = listedRun();
+			runnerReports(run, result, { verify_run1_backend: BACKEND_PASS, verify_run1_mobile: commands });
+
+			const again = okNext(run);
+			const repeated = okNext(run);
+			assert.deepEqual(launchNamesOf(again), ['verify_run2_backend', 'verify_run2_mobile']);
+			assert.deepEqual(launchNamesOf(repeated), ['verify_run2_backend', 'verify_run2_mobile']);
+			assert.equal(metricsOf(run).filter((line) => line === 'accept tests_run1_missing').length, 1);
+			assert.ok(metricsOf(run).includes('verificationFailures 1'), metricsOf(run).join('\n'));
+			runnerReports(run, again, { verify_run2_backend: BACKEND_PASS, verify_run2_mobile: commands });
+			const stopped = next(run);
+
+			assert.match(stopped.all, /FRAGMENT verify-fail/);
+			assert.deepEqual(rolesOf(stopped.stdout), []);
+		});
+	}
+
+	test('should keep a covered run covered when the tree changes afterwards', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, COVERED);
+		okNext(run);
+		write(run.root, PRODUCTION, 'export const total = 5;\n');
+
+		const replay = okNext(run);
+
+		assert.deepEqual(rolesOf(replay.stdout), ['reviewer']);
+		assert.equal(metricsOf(run).filter((line) => line === 'accept tests_run1_ok').length, 1, metricsOf(run).join('\n'));
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+	});
+
+	test('should count the harness test of another environment as the run of a listed harness test', () => {
+		const harnessTest = 'harness/total.test.mjs';
+		const envs = ['backend', 'harness'];
+		const run = createRun({
+			plan: planOf({ envs: envs.map((env) => backendEntry({ env, exempt: true, red: [] })) }),
+			environments: envs,
+			manualBlast: true,
+			baseFiles: { [harnessTest]: 'export const seen = 1;\n', ...OUTSIDE_CONSUMER },
+			binding: (binding) => {
+				binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+				Object.assign(binding.tests.verification, { harness: 'zz-build && pnpm test', harness_test: 'pnpm test' });
+			},
+		});
+		for (const [index, launch] of launchesOf(okNext(run).stdout).entries()) {
+			const file = index === 1 ? 'harness/notes.md' : PRODUCTION;
+			write(run.root, file, 'export const total = 1;\n');
+			submit(run, launch, cycleReport({ created: [file] }));
+		}
+		okNext(run);
+		answerTests(run, harnessTest);
+		const result = okNext(run);
+		runnerReports(run, result, { verify_run1_backend: BACKEND_PASS, verify_run1_harness: [['PASS', 'zz-build']] });
+
+		okNext(run);
+
+		assert.ok(metricsOf(run).includes('accept tests_run1_ok'), metricsOf(run).join('\n'));
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+	});
+
+	test('should no longer list a consumer test of the engine list that a fix deletes', () => {
+		const { run } = cycleDone({ manualBlast: true, baseFiles: { [MOBILE_TEST]: CONSUMER_TEST } });
+		write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
+		const result = okNext(run);
+		assert.match(textOf(run, result, 'verify_run1_mobile'), /apps\/mobile\/src\/total\.test\.ts/);
+		runnerReports(run, result, { verify_run1_backend: [['FAIL', 'pnpm test']], verify_run1_mobile: [['PASS', mobileRun()]] });
+		deleteInFix(run, okNext(run), MOBILE_TEST);
+
+		const second = okNext(run);
+
+		assert.deepEqual(launchNamesOf(second), ['verify_run2_backend']);
+	});
+
+	test('should refuse a file of the Tests section that a fix deletes', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, { verify_run1_backend: [['FAIL', 'pnpm test']], verify_run1_mobile: [['PASS', mobileRun()]] });
+		deleteInFix(run, okNext(run), MOBILE_TEST);
+
+		const refused = next(run);
+
+		assert.equal(refused.code, 1, refused.stdout);
+		assert.match(refused.stderr, /apps\/mobile\/src\/total\.test\.ts/);
+	});
+
+	test('should give a failure outside the plan to the planned developer and run that environment again', () => {
+		const { run, result } = listedRun({ files: [WEB_TEST] });
+		runnerReports(run, result, { verify_run1_backend: BACKEND_PASS, verify_run1_web: [['FAIL', 'pnpm test']] });
+
+		const retry = okNext(run);
+		const fix = launchOf(retry, 'developer');
+		const text = read(run.root, fix.file);
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		submit(run, fix, fixReport());
+		const second = okNext(run);
+
+		assert.equal(fix.name, 'fix-tests1');
+		assert.match(text, /^Digest: \.agent-runs\/digest_none_backend\.md$/m);
+		assert.match(text, /verify_none_run1_web\.md/);
+		assert.deepEqual(launchNamesOf(second), ['verify_run2_backend', 'verify_run2_web']);
+	});
+
+	test('should leave the environments of the final run of the test kinds as the plan and the files give them', () => {
+		const file = 'apps/api/integration/list.test.ts';
+		const { run, result } = listedRun({
+			binding: integration,
+			created: [file],
+			arrange: (run) => write(run.root, file, 'export const value = 1;\n'),
+		});
+		runnerReports(run, result, COVERED);
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		writeSummary(run);
+		write(run.root, '.agent-runs/answer_final.md', 'None\n');
+
+		const delivery = okNext(run);
+
+		assert.match(textOf(run, delivery, 'final1'), /^Environments: backend$/m);
+	});
+});
+
+const unapprovedReason = /^Verdict: unapproved — end approved needs a verified green: .+$/m;
+
+function endRunStarted() {
+	const { run } = reviewed([]);
+	appendMetrics(run, `verify gate FAIL ${worktreeTree(run)} pnpm tset`);
+	writeSummary(run);
+	const check = okNext(run);
+	assert.deepEqual(launchNamesOf(check), ['verify_run2_backend']);
+	return { run, launch: launchOf(check, 'verify-runner') };
+}
+
+const passWithoutGateLine = (run, launch) =>
+	submit(run, launch, 'Status: done\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| `pnpm test` | PASS | see below |\n');
+
+function passWithRedCommand(run, launch) {
+	verifyReport(run, launch, 'PASS');
+	appendMetrics(run, `verify gate FAIL ${worktreeTree(run)} pnpm lint`);
+}
+
+function stoppedAfterEndRun(pass = passWithRedCommand) {
+	const { run, launch } = endRunStarted();
+	pass(run, launch);
+	return { run, result: okNext(run) };
+}
+
+const verdictLine = (run) => read(run.root, RESULT_FILE).match(/^Verdict: .*$/m)?.[0];
+
+function deliveredAfterStop() {
+	const { run, result } = stoppedAfterEndRun();
+	submit(run, launchOf(result, 'deliverer'), 'Status: done\n\n## Delivery\n');
+	okNext(run);
+	return { run, verdict: verdictLine(run) };
+}
+
+const assertNoNewEndRun = (run) => assert.equal(metricsOf(run).includes('accept end_run3'), false, metricsOf(run).join('\n'));
+
+describe('next: a record that stays red after the end run', () => {
+	test('should approve when a passing end run follows a stale FAIL', () => {
+		const { run, launch } = endRunStarted();
+		verifyReport(run, launch, 'PASS');
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver']);
+		assertApprovedResult(run);
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+	});
+
+	test('should still block when the end run really fails', () => {
+		const { run, launch } = endRunStarted();
+		verifyReport(run, launch, 'FAIL');
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	for (const [name, pass, reason] of [
+		['a command of the record is still red', passWithRedCommand, /pnpm lint/],
+		['the record holds no gate line', passWithoutGateLine, /no gate verification ran/],
+	]) {
+		test(`should deliver the block unapproved with the reason when the end run passed and ${name}`, () => {
+			const { run, result } = stoppedAfterEndRun(pass);
+			const repeated = okNext(run);
+
+			assert.deepEqual(launchNamesOf(result), ['deliver']);
+			assert.equal(repeated.stdout, result.stdout);
+			assert.match(read(run.root, RESULT_FILE), unapprovedReason);
+			assert.match(verdictLine(run), reason);
+			assert.equal(launchesRecorded(run, /^end /).at(-1), 'end early');
+			assert.equal(metricsOf(run).filter((line) => line === 'accept end_stopped1').length, 1, metricsOf(run).join('\n'));
+			assert.match(read(run.root, '.agent-runs/end_stopped.md'), reason);
+			assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+		});
+	}
+
+	test('should fix a handback list and deliver again unapproved with the same reason and no panel round', () => {
+		const { run, verdict } = deliveredAfterStop();
+		const { verification } = requestChange(run);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+
+		const result = okNext(run);
+		const repeated = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+		assert.deepEqual(launchNamesOf(repeated), ['deliver-r2']);
+		assert.equal(verdictLine(run), verdict);
+		assert.match(verdict, /unapproved/);
+		assertNoNewEndRun(run);
+	});
+
+	test('should relaunch the deliverer unapproved with the same reason when the answer is Relaunch', () => {
+		const { run, verdict } = deliveredAfterStop();
+		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+		assert.equal(verdictLine(run), verdict);
+		assert.match(verdict, /unapproved/);
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+	});
+
+	test('should stay unapproved with the same reason when the base is merged after the stopped delivery', () => {
+		const { run, verdict } = deliveredAfterStop();
+		commitFile(run.root, 'apps/api/src/orders/base.ts', 'export const base = 1;\n');
+
+		const result = okNext(run);
+
+		assert.match(result.stdout, /^Step: done — /m);
+		assert.equal(verdictLine(run), verdict);
+		assert.match(verdict, /unapproved/);
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+	});
+});
+
+const distBuild = (command) => (binding) => {
+	binding.tests.verification.dist_build = command;
+};
+
+const distLines = (run) => read(run.root, '.agent-runs/dist.log').split('\n').filter(Boolean);
+
+describe('next: dist_build before a verification', () => {
+	test('should build once before the runners of each verification run across replays', () => {
+		const { run, result } = cycleDone({ binding: distBuild('echo built >> .agent-runs/dist.log') });
+		okNext(run);
+		assert.deepEqual(distLines(run), ['built']);
+		verifyReport(run, launchOf(result, 'verify-runner'), 'FAIL');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		submit(run, fix, fixReport());
+
+		okNext(run);
+		okNext(run);
+
+		assert.deepEqual(distLines(run), ['built', 'built']);
+	});
+
+	test('should stop with the command and its output, launch no runner and end early when dist_build fails', () => {
+		const command = 'echo boom-output; echo ran >> .agent-runs/dist.log; exit 3';
+		const { run, result } = cycleDone({ binding: distBuild(command) });
+
+		assert.ok(result.all.includes(command), result.all);
+		assert.match(result.stdout, /^boom-output$/m);
+		assert.deepEqual(launchesRecorded(run, /^launch verify_run/), []);
+		writeSummary(run);
+		okNext(run);
+		okNext(run);
+		assert.equal(launchesRecorded(run, /^end /).at(-1), 'end early');
+		assert.deepEqual(launchesRecorded(run, /^launch verify_run/), []);
+		assert.deepEqual(distLines(run), ['ran']);
+	});
+
+	test('should build nothing when no dist_build is declared', () => {
+		const { run } = cycleDone();
+
+		assert.equal(
+			metricsOf(run).some((line) => line.startsWith('accept dist_build')),
+			false,
+		);
+	});
+});
+
+const sharedLine = (text) => text.split('\n').filter((line) => line.includes('same time in this worktree'));
+
+describe('next: developers of several environments at once', () => {
+	const together = () => {
+		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
+		return { run, result: okNext(run) };
+	};
+
+	test('should name the other environment and its paths in each launch of a turn', () => {
+		const { run, result } = together();
+
+		const [backend, web] = launchesOf(result.stdout).map((launch) => sharedLine(read(run.root, launch.file)));
+
+		assert.equal(backend.length, 1);
+		assert.equal(web.length, 1);
+		assert.match(backend[0], /web \(apps\/web\/\)/);
+		assert.doesNotMatch(backend[0], /apps\/api/);
+		assert.match(web[0], /backend \(apps\/api\/\)/);
+		assert.match(web[0], /never create or edit a file that belongs to one of those environments/);
+		assert.match(web[0], /report `blocked` naming the file/);
+	});
+
+	test('should give each file to the narrowest path in both launches when one environment is the repository root', () => {
+		const rootBackend = (binding) => {
+			binding.environments.find((entry) => entry.id === 'backend').paths = ['./'];
+		};
+		const run = createRun({
+			plan: planOf({ envs: [backendEntry(), webEntry()] }),
+			binding: rootBackend,
+			environments: ['backend', 'web'],
+		});
+
+		const [backend, web] = launchesOf(okNext(run).stdout).map((launch) => sharedLine(read(run.root, launch.file)));
+
+		assert.match(backend[0], /^Developers of web \(apps\/web\/\) work/);
+		assert.match(web[0], /^Developers of backend \(\.\/\) work/);
+		for (const line of [backend[0], web[0]]) {
+			assert.match(line, /a file belongs to the environment whose path is the narrowest that contains it/);
+			assert.match(line, /never create or edit a file that belongs to one of those environments/);
+			assert.doesNotMatch(line, /outside your own paths/);
+		}
+	});
+
+	test('should keep the line when one developer of the turn is relaunched', () => {
+		const { run, result } = together();
+		const [backend, web] = launchesOf(result.stdout);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		rmSync(join(run.root, web.file));
+
+		const again = okNext(run);
+
+		assert.deepEqual(launchNamesOf(again), [web.name]);
+		assert.equal(sharedLine(read(run.root, web.file)).length, 1);
+	});
+
+	test('should carry the line in a fix round of several environments', () => {
+		const findings = [
+			finding('CRITICAL'),
+			finding('CRITICAL', { file: WEB_FILE, evidence: 'the web total has no currency', claim: 'the web page shows the total without its currency' }),
+		];
+		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
+		const [backend, web] = launchesOf(okNext(run).stdout);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		submit(run, web, cycleReport({ created: [WEB_FILE] }));
+		const verification = okNext(run);
+		const byName = Object.fromEntries(launchNamesOf(verification).map((name) => [name, BACKEND_PASS]));
+		runnerReports(run, verification, byName);
+		const review = okNext(run);
+		for (const [index, launch] of launchesOf(review.stdout).entries()) submit(run, launch, reviewReport([findings[index]]));
+
+		const verifier = okNext(run);
+		const verdicts = '[{"id":"F1","verdict":"CONFIRMED","reason":"r"},{"id":"F2","verdict":"CONFIRMED","reason":"r"}]';
+		for (const launch of launchesOf(verifier.stdout)) submit(run, launch, `Status: done\n\n\`\`\`json verdicts\n${verdicts}\n\`\`\`\n`);
+		okNext(run);
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n- F2 apply the tax\n');
+
+		const fix = okNext(run);
+
+		const launches = launchesOf(fix.stdout);
+		assert.equal(launches.length, 2, fix.all);
+		for (const launch of launches) assert.equal(sharedLine(read(run.root, launch.file)).length, 1, launch.name);
+	});
+
+	test('should carry no line when a turn holds one environment', () => {
+		const { run, launch } = startCycle();
+
+		assert.deepEqual(sharedLine(read(run.root, launch.file)), []);
+	});
+});
+
+const PROTECTED = 'apps/api/src/orders/rule.test.ts';
+const PROTECTED_LOCK = '.agent-runs/red-lock_protected_tests.md';
+
+const protectedEntry = (files = [PROTECTED]) => backendEntry({ protectedTests: files });
+
+const protectedRun = (options = {}) =>
+	createRun({ plan: planOf({ envs: [protectedEntry()] }), baseFiles: { [PROTECTED]: 'export const rule = 1;\n' }, ...options });
+
+const lockedTests = (run) => read(run.root, PROTECTED_LOCK).split('\n').filter(Boolean);
+
+function protectedApproved(options) {
+	const run = protectedRun(options);
+	const launch = launchOf(okNext(run), 'developer');
+	commitRed(run);
+	write(run.root, PRODUCTION, 'export const total = 1;\n');
+	submit(run, launch, cycleReport());
+	const verification = okNext(run);
+	verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+	const review = okNext(run);
+	submit(run, launchOf(review, 'reviewer'), reviewReport());
+	writeSummary(run);
+	return run;
+}
+
+describe('next: protected tests', () => {
+	for (const [name, files, cause] of [
+		['is not a list', PROTECTED, /protectedTests/],
+		['names a file that does not exist', ['apps/api/src/orders/gone.test.ts'], /gone\.test\.ts/],
+		['names a file outside every unit glob', [EXISTING], /legacy\.ts/],
+		['names a file outside the repository', ['../rule.test.ts'], /rule\.test\.ts/],
+	]) {
+		test(`should refuse the plan and launch nothing when protectedTests ${name}`, () => {
+			const run = protectedRun({ plan: planOf({ envs: [protectedEntry(files)] }) });
+
+			const result = next(run);
+
+			assert.equal(result.code, 1, result.stdout);
+			assert.match(result.stderr, cause);
+			assert.match(result.stderr, /protectedTests/);
+			assert.deepEqual(launchesRecorded(run, /^launch /), []);
+		});
+	}
+
+	test('should refuse the plan and launch nothing when protectedTests names a file of a test kind', () => {
+		const kindFile = 'apps/api/src/orders/rule.evidence.test.ts';
+		const run = protectedRun({
+			plan: planOf({ envs: [protectedEntry([kindFile])] }),
+			baseFiles: { [kindFile]: 'export const rule = 1;\n' },
+			binding: (binding) =>
+				binding.environments
+					.find((environment) => environment.id === 'backend')
+					.tests.push({
+						id: 'ui-evidence',
+						files: ['apps/api/src/**/*.evidence.test.ts'],
+						skill: 'ui-evidence',
+						run_file: 'pnpm exec playwright test <file>…',
+						captures: false,
+						in_session: false,
+					}),
+		});
+
+		const result = next(run);
+
+		assert.equal(result.code, 1, result.stdout);
+		assert.match(result.stderr, /rule\.evidence\.test\.ts is a file of a test kind/);
+		assert.deepEqual(launchesRecorded(run, /^launch /), []);
+	});
+
+	test('should lock the protected files from the first developer launch and across a replay', () => {
+		const run = protectedRun();
+
+		okNext(run);
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+		okNext(run);
+
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+	});
+
+	test('should keep the lock through an upheld dispute, the accepted cycle and a fix', () => {
+		const run = protectedRun();
+		const launch = launchOf(okNext(run), 'developer');
+		commitRed(run, [RED_FILE, OTHER_RED_FILE]);
+		submit(run, launch, cycleReport({ status: 'blocked', disputed: `Disputed test: ${RED_FILE} › x — y` }));
+		okNext(run);
+		write(run.root, `.agent-runs/answer_${launch.name}.md`, `Upheld: ${RED_FILE}\nUpheld: ${PROTECTED}\n`);
+		const relaunched = launchOf(okNext(run), 'developer');
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, relaunched, cycleReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'FAIL');
+
+		const retry = okNext(run);
+
+		assert.deepEqual(rolesOf(retry.stdout), ['developer']);
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+	});
+
+	test('should remove the lock at the last step and write it again when a change after approval continues the run', () => {
+		const run = protectedApproved();
+		const delivery = okNext(run);
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+		submit(run, launchOf(delivery, 'deliverer'), 'Status: done\n\n## Delivery\n');
+
+		const last = okNext(run);
+		assert.match(last.stdout, /^Step: done — /m);
+		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+		write(run.root, DELIVER_ANSWER, '- apply the tax\n');
+		const change = okNext(run);
+
+		assert.deepEqual(rolesOf(change.stdout), ['developer']);
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+	});
+
+	test('should remove the lock when the run ends with no pull request', () => {
+		const run = protectedApproved();
+		run.flags = ['--no-pr'];
+
+		const last = okNext(run);
+
+		assert.match(last.stdout, /^Step: done — /m);
+		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+	});
+
+	test('should remove the lock when the run stops because the deliverer leaves no report twice', () => {
+		const { run } = changesRequested({
+			plan: planOf({ envs: [protectedEntry()] }),
+			baseFiles: { [PROTECTED]: 'export const rule = 1;\n' },
+		});
+		write(run.root, FIX_LIST, OUT_OF_HAND);
+		okNext(run);
+		const { launch } = delivering({ run });
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+		submit(run, launch, 'Status: in progress\n');
+		okNext(run);
+		submit(run, launch, 'Status: in progress\n');
+
+		for (const result of [okNext(run), okNext(run)]) {
+			assert.match(result.stdout, /^Step: stopped — sub-agent failed again/m);
+			assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+		}
+	});
+
+	test('should remove the lock another run left when the plan protects nothing', () => {
+		const run = createRun();
+		write(run.root, PROTECTED_LOCK, `${RED_FILE}\n`);
+
+		okNext(run);
+
+		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
 	});
 });

@@ -52,6 +52,9 @@ function projectRoot(payload, env) {
   return repositoryRoot(payload?.cwd);
 }
 
+// hooks/lib/protected-lock.ts
+var PROTECTED_LOCK_NAME = "red-lock_protected_tests.md";
+
 // hooks/lib/write-targets.ts
 import { realpathSync as realpathSync2 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve as resolve2 } from "node:path";
@@ -589,7 +592,8 @@ var LOCK_FILE_NAME = /^red-lock_.+\.md$/;
 var BULLET = /^-\s+/;
 var BACKTICKS = /^`+|`+$/g;
 var LOCKED_FILE = "the file is listed in a red lock file: the red tests of this entry are fixed until the orchestrator engine deletes the lock. Report a wrong red test under Disputed tests instead.";
-var LOCK_WRITE = "a red lock file is written only by the `red` op of orchestrate.mjs; the developer never writes, deletes or moves it.";
+var PROTECTED_FILE = "the issue gives this test as the rule, so no launch of this run edits it: put new cases in another test file.";
+var LOCK_WRITE = "a red lock file is written only by orchestrate.mjs; the developer never writes, deletes or moves it.";
 var GLOB = /[*?[{]/;
 var PATHSPEC_UNSAFE = /[*?[\\]|(?<=^|\/):/;
 function lockFiles(root) {
@@ -645,7 +649,7 @@ function candidatesOf(target, real, cwd) {
   const candidates = [...real.map((candidate) => ({ candidate, whole: wholeDirectory || noTargetDirectory })), ...copied];
   return candidates.map(({ candidate, whole }) => ({ candidate: realPath(resolve3(cwd, candidate)), whole }));
 }
-function rejection(target, cwd, { root, locked, locks }) {
+function rejection(target, cwd, { root, locked, guarded, locks }) {
   const { path, directories = [], pathspec } = target;
   if (pathspec && PATHSPEC_UNSAFE.test(path)) return LOCKED_FILE;
   const reached = readings(path, directories, cwd);
@@ -655,13 +659,18 @@ function rejection(target, cwd, { root, locked, locks }) {
   const resolved = candidatesOf(target, real, cwd);
   if (real.some((reading) => LOCK_FILE_NAME.test(basename2(reading)) && dirname2(reading) === runs)) return LOCK_WRITE;
   if (resolved.some((candidate) => reaches(candidate, locks))) return LOCK_WRITE;
+  if (resolved.some((candidate) => reaches(candidate, guarded))) return PROTECTED_FILE;
   return resolved.some((candidate) => reaches(candidate, locked)) ? LOCKED_FILE : void 0;
 }
 function decideTestWrites(payload, env) {
   const root = realpathSync3(projectRoot(payload, env));
   const locks = lockFiles(root);
   if (locks.length === 0) return void 0;
-  const context = { root, locked: lockedPaths(root, locks), locks: new Set(locks.map(realPath)) };
+  const guarded = lockedPaths(
+    root,
+    locks.filter((lock) => basename2(lock) === PROTECTED_LOCK_NAME)
+  );
+  const context = { root, locked: lockedPaths(root, locks), guarded, locks: new Set(locks.map(realPath)) };
   const cwd = isNonEmptyString(payload?.cwd) ? payload.cwd : root;
   const rejected = writeTargets(payload?.tool_input ?? {}).map((target) => ({ path: target.path, reason: rejection(target, cwd, context) })).find((verdict) => verdict.reason !== void 0);
   return rejected === void 0 ? void 0 : `Blocked: ${rejected.reason}

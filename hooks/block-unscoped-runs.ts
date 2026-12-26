@@ -10,13 +10,14 @@ function decide(input: string, role: string): string | undefined {
 	const payload = parsePayload(input);
 	const command = textOf(valueAt(payload, 'tool_input', 'command'));
 	if (command === '' || isBiomeWrite(command) || !isBlockedVerification(normalizeCommand(command))) return undefined;
+	const root = projectRoot(payload, process.env);
 	let binding: Binding;
 	try {
-		binding = loadAgentFactoryBinding(projectRoot(payload, process.env));
+		binding = loadAgentFactoryBinding(root);
 	} catch {
 		return `Blocked: ${bindingUnavailableMessage}`;
 	}
-	const verdict = decideScopedRun(binding, role, command);
+	const verdict = decideScopedRun(binding, role, command, root);
 	return verdict.allowed ? undefined : `Blocked: ${verdict.message}`;
 }
 

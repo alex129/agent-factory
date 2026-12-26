@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { isNonEmptyString, projectRoot } from './project-root.ts';
+import { PROTECTED_LOCK_NAME } from './protected-lock.ts';
 import type { WriteTarget } from './transfer-targets.ts';
 import { readings, realPath, type ToolInput, UNRESOLVED_TARGET, writeTargets } from './write-targets.ts';
 
@@ -10,11 +11,12 @@ const BULLET = /^-\s+/;
 const BACKTICKS = /^`+|`+$/g;
 const LOCKED_FILE =
 	'the file is listed in a red lock file: the red tests of this entry are fixed until the orchestrator engine deletes the lock. Report a wrong red test under Disputed tests instead.';
-const LOCK_WRITE = 'a red lock file is written only by the `red` op of orchestrate.mjs; the developer never writes, deletes or moves it.';
+const PROTECTED_FILE = 'the issue gives this test as the rule, so no launch of this run edits it: put new cases in another test file.';
+const LOCK_WRITE = 'a red lock file is written only by orchestrate.mjs; the developer never writes, deletes or moves it.';
 const GLOB = /[*?[{]/;
 const PATHSPEC_UNSAFE = /[*?[\\]|(?<=^|\/):/;
 
-type Locks = { root: string; locked: Set<string>; locks: Set<string> };
+type Locks = { root: string; locked: Set<string>; guarded: Set<string>; locks: Set<string> };
 
 type Candidate = { candidate: string; whole: boolean | undefined };
 
@@ -82,7 +84,7 @@ function candidatesOf(target: WriteTarget, real: string[], cwd: string): Candida
 	return candidates.map(({ candidate, whole }) => ({ candidate: realPath(resolve(cwd, candidate)), whole }));
 }
 
-function rejection(target: WriteTarget, cwd: string, { root, locked, locks }: Locks) {
+function rejection(target: WriteTarget, cwd: string, { root, locked, guarded, locks }: Locks) {
 	const { path, directories = [], pathspec } = target;
 	if (pathspec && PATHSPEC_UNSAFE.test(path)) return LOCKED_FILE;
 	const reached = readings(path, directories, cwd);
@@ -92,6 +94,7 @@ function rejection(target: WriteTarget, cwd: string, { root, locked, locks }: Lo
 	const resolved = candidatesOf(target, real, cwd);
 	if (real.some((reading) => LOCK_FILE_NAME.test(basename(reading)) && dirname(reading) === runs)) return LOCK_WRITE;
 	if (resolved.some((candidate) => reaches(candidate, locks))) return LOCK_WRITE;
+	if (resolved.some((candidate) => reaches(candidate, guarded))) return PROTECTED_FILE;
 	return resolved.some((candidate) => reaches(candidate, locked)) ? LOCKED_FILE : undefined;
 }
 
@@ -99,7 +102,11 @@ export function decideTestWrites(payload: { cwd?: unknown; tool_input?: ToolInpu
 	const root = realpathSync(projectRoot(payload, env));
 	const locks = lockFiles(root);
 	if (locks.length === 0) return undefined;
-	const context = { root, locked: lockedPaths(root, locks), locks: new Set(locks.map(realPath)) };
+	const guarded = lockedPaths(
+		root,
+		locks.filter((lock) => basename(lock) === PROTECTED_LOCK_NAME),
+	);
+	const context = { root, locked: lockedPaths(root, locks), guarded, locks: new Set(locks.map(realPath)) };
 	const cwd = isNonEmptyString(payload?.cwd) ? payload.cwd : root;
 	const rejected = writeTargets(payload?.tool_input ?? {})
 		.map((target) => ({ path: target.path, reason: rejection(target, cwd, context) }))

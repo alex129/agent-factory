@@ -1,31 +1,25 @@
-import { RUNS } from '../run-state/record.ts';
 import { halt } from './blocks.ts';
-import { append, gitOut, has, metrics, read, runFiles, tool } from './io.ts';
+import { environmentOfFile, outsideRuns, unique } from './environments.ts';
+import { append, gitOut, has, read, runFiles, tool, write } from './io.ts';
+import { BLAST_TESTS, envOfTest, inReview, isKindFile } from './listed-tests.ts';
 import { answerFile } from './paths.ts';
 import { blockStart, changedSince } from './repository.ts';
+import { accept, accepted } from './run-record.ts';
 import type { Run } from './types.ts';
 
 const BLAST_HEADING = '## Location knowledge (step 7.8)';
 const CONSUMERS_HEADING = '## consumers';
+const UNASKED = 'blast_unasked';
 const SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
 
-function deletesSymbols(nameStatus: string, diff: string): boolean {
-	const statuses = nameStatus.split('\n');
-	if (statuses.some((line) => /^[DR]/.test(line) && !line.includes(`\t${RUNS}/`))) return true;
-	const signatures = diff.split('\n').flatMap((line) => {
-		const match = line.match(SIGNATURE);
-		return match === null ? [] : [match];
-	});
-	const added = new Set(signatures.filter((match) => match[1] === '+').map((match) => match[2]));
-	return signatures.some((match) => match[1] === '-' && !added.has(match[2]));
-}
+type Consumers = { file: string; text: string; failed: boolean; files: string[] };
 
-function consumersOf(run: Run, file: string): string {
-	if (!has(run, file)) return `${file}: deleted`;
+function consumersOf(run: Run, file: string): Consumers {
+	if (!has(run, file)) return { file, text: `${file}: deleted`, failed: false, files: [] };
 	const result = tool(run, ['./ctx.mjs', './context/ctx.ts'], ['--file', file, '--consumers']);
-	if (result.status !== 0) return `${file}: ctx failed: ${result.stderr.trim()}`;
+	if (result.status !== 0) return { file, text: `${file}: ctx failed: ${result.stderr.trim()}`, failed: true, files: [] };
 	const consumers = result.stdout.slice(result.stdout.lastIndexOf(`\n${CONSUMERS_HEADING}\n`) + 1).trimEnd();
-	return `## file ${file}\n${consumers}`;
+	return { file, text: `## file ${file}\n${consumers}`, failed: false, files: consumers.split('\n').slice(1) };
 }
 
 function withoutGenerated(run: Run, files: string[]): string[] {
@@ -34,27 +28,62 @@ function withoutGenerated(run: Run, files: string[]): string[] {
 	return files.filter((file) => !generated.has(file));
 }
 
-function appendConsumers(run: Run, files: string[]) {
-	const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/);
-	const missing = digests.filter((digest) => !read(run, digest).includes(BLAST_HEADING));
-	if (missing.length === 0) return;
-	const consumers = withoutGenerated(run, files).map((file) => consumersOf(run, file));
+function writeConsumerTests(run: Run, consumers: Consumers[]) {
+	if (has(run, BLAST_TESTS)) return;
+	const files = unique(consumers.flatMap((consumer) => consumer.files));
+	const tests = files.filter((file) => envOfTest(run, file) !== undefined && has(run, file));
+	write(run, BLAST_TESTS, tests.map((file) => `${file}\n`).join(''));
+}
+
+function appendConsumers(run: Run, digests: string[], consumers: Consumers[]) {
+	if (digests.length === 0) return;
 	const body = [
 		BLAST_HEADING,
 		'Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.',
-		...(consumers.length === 0 ? ['N/A — the block changes no code'] : consumers),
+		...(consumers.length === 0 ? ['N/A — the block changes no code'] : consumers.map((consumer) => consumer.text)),
 	].join('\n');
-	for (const digest of missing) append(run, digest, `\n${body}\n`);
+	for (const digest of digests) append(run, digest, `\n${body}\n`);
+}
+
+function removesCode(run: Run, base: string, changed: string[]): boolean {
+	const deleted = outsideRuns(gitOut(run, 'diff', '--name-only', '--no-renames', '--diff-filter=D', base).split('\n'));
+	if (deleted.length > 0 && withoutGenerated(run, deleted).length > 0) return true;
+	const signatures = gitOut(run, 'diff', base, '--', ...changed)
+		.split('\n')
+		.flatMap((line) => {
+			const match = line.match(SIGNATURE);
+			return match === null ? [] : [match];
+		});
+	const added = new Set(signatures.filter((match) => match[1] === '+').map((match) => match[2]));
+	return signatures.some((match) => match[1] === '-' && !added.has(match[2]));
+}
+
+function isOutsideUse(run: Run, file: string): boolean {
+	return has(run, file) && environmentOfFile(run, file) !== undefined && envOfTest(run, file) === undefined && !isKindFile(run, file);
+}
+
+function needsAnswer(run: Run, base: string, changedFiles: string[], consumers: Consumers[]): boolean {
+	const changed = consumers.map((consumer) => consumer.file);
+	if (!changed.some((file) => environmentOfFile(run, file) !== undefined)) return false;
+	if (run.binding.graph !== undefined || consumers.some((consumer) => consumer.failed)) return true;
+	const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changedFiles.includes(file));
+	return outside.some((file) => isOutsideUse(run, file)) || removesCode(run, base, changed);
 }
 
 export function blastRadius(run: Run) {
+	const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/).filter((digest) => !read(run, digest).includes(BLAST_HEADING));
+	const undecided = !accepted(run, UNASKED) && !has(run, answerFile('blast')) && !inReview(run);
+	if (digests.length === 0 && !undecided) return;
 	const base = blockStart(run);
-	appendConsumers(run, changedSince(run, base));
-	const needsDecision = run.binding.graph !== undefined || deletesSymbols(gitOut(run, 'diff', '--name-status', base), gitOut(run, 'diff', base));
-	if (needsDecision && !has(run, answerFile('blast')) && !/^round 1 first start /m.test(metrics(run)))
-		halt(run, {
-			id: 'blast-radius',
-			title: `complete the blast radius in every digest, then write ${answerFile('blast')}`,
-			fragments: ['blast-radius'],
-		});
+	const changedFiles = changedSince(run, base);
+	const consumers = withoutGenerated(run, changedFiles).map((file) => consumersOf(run, file));
+	writeConsumerTests(run, consumers);
+	appendConsumers(run, digests, consumers);
+	if (!undecided) return;
+	if (!needsAnswer(run, base, changedFiles, consumers)) return accept(run, UNASKED);
+	halt(run, {
+		id: 'blast-radius',
+		title: `complete the blast radius in every digest, then write ${answerFile('blast')} with its ## Tests section`,
+		fragments: ['blast-radius'],
+	});
 }

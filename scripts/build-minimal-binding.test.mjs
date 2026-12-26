@@ -390,3 +390,13 @@ describe('checkBindingPlaceholders', () => {
 		assert.ok(problems.includes('harness/slots/orchestrator.md'), problems);
 	});
 });
+
+describe('build with a dir on the unit tests', () => {
+	test('should build without errors when the unit entry of the full binding declares dir', async () => {
+		const binding = fullBinding();
+		binding.environments[0].tests.find((entry) => entry.id === 'unit').dir = 'src';
+		const root = await projectWith(binding);
+
+		assert.doesNotThrow(() => buildManifest(root));
+	});
+});

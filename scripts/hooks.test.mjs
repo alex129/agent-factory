@@ -1400,6 +1400,20 @@ test('block-test-writes should block a write to a locked file when the payload g
 	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Edit', absolute), BLOCK, 'Edit absolute path');
 });
 
+test('block-test-writes should say the issue gives the test as the rule when the file is in the protected lock', () => {
+	const env = lockedProject({ 'red-lock_protected_tests.md': [LOCKED_FILES[1]], 'red-lock_core.md': [LOCKED_FILES[0]] });
+	const reasonOf = (path) => runHook(TEST_WRITES_HOOK, fileToolPayload('Edit', path), env).stderr;
+
+	const protectedRefusal = reasonOf(LOCKED_FILES[1]);
+	const redRefusal = reasonOf(LOCKED_FILES[0]);
+
+	assert.match(protectedRefusal, /the issue gives (it|this test) as the rule/);
+	assert.match(protectedRefusal, /another test file/);
+	assert.doesNotMatch(protectedRefusal, /Disputed tests/);
+	assert.match(redRefusal, /Disputed tests/);
+	assert.doesNotMatch(redRefusal, /as the rule/);
+});
+
 test('block-test-writes should block a Bash write, rm and mv of a locked file when it is listed in a red lock file', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	for (const path of LOCKED_FILES) {
@@ -2998,7 +3012,7 @@ function wrapperProject(overrides = {}) {
 					id: 'core',
 					paths: ['scripts/'],
 					unit: { ...generated.environments.find((environment) => environment.unit).unit, ...overrides.unit },
-					checks: ['node bin/agent-factory.mjs build', 'node bin/agent-factory.mjs check', 'pnpm test', 'pnpm fixture:build'],
+					checks: overrides.checks ?? ['node bin/agent-factory.mjs build', 'node bin/agent-factory.mjs check', 'pnpm test', 'pnpm fixture:build'],
 				},
 			],
 			tests: {
@@ -6697,4 +6711,79 @@ test('block-source-writes should block every other shape of the entry heredoc', 
 	]) {
 		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), BLOCK, label);
 	}
+});
+
+const SHARED_UNIT = {
+	files: ['packages/shared/src/**/*.test.ts'],
+	run_file: 'pnpm --filter <pkg> exec vitest run <file>',
+	dir: 'packages/shared',
+};
+const SHARED_SOLO = 'pnpm --filter @x/shared exec vitest run';
+
+function sharedFiles(root) {
+	for (const file of ['packages/shared/src/a.test.ts', 'packages/shared/src/helper.ts']) {
+		mkdirSync(dirname(join(root, file)), { recursive: true });
+		writeFileSync(join(root, file), 'export const value = 1;\n');
+	}
+	return root;
+}
+
+function sharedUnitEnv(unit) {
+	const environments = [{ id: 'shared', paths: ['packages/shared/'], checks: [], unit }];
+	const env = projectEnv(JSON.stringify({ ...FIXTURE_BINDING, environments }));
+	sharedFiles(env.CLAUDE_PROJECT_DIR);
+	return env;
+}
+
+test('block-unscoped-runs should allow a unit file that exists under dir and matches the unit globs', () => {
+	const env = sharedUnitEnv(SHARED_UNIT);
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash(`${SHARED_SOLO} src/a.test.ts`), ALLOW, 'a file relative to dir');
+});
+
+test('block-unscoped-runs should deny a unit file that is missing under dir or outside the unit globs when dir is declared', () => {
+	const env = sharedUnitEnv(SHARED_UNIT);
+	for (const file of ['src/missing.test.ts', 'src/helper.ts']) {
+		assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash(`${SHARED_SOLO} ${file}`), BLOCK, file);
+	}
+});
+
+test('block-unscoped-runs should say the paths are relative to dir when it denies a root-relative unit file', () => {
+	const env = sharedUnitEnv(SHARED_UNIT);
+	const { code, stderr } = runHook(DEVELOPER_RUNS, bash(`${SHARED_SOLO} packages/shared/src/a.test.ts`), env);
+	assert.equal(code, BLOCK);
+	assert.match(stderr, /relative to `?packages\/shared\b/);
+});
+
+test('block-unscoped-runs should check no path of a unit file when no dir is declared', () => {
+	const env = sharedUnitEnv({ files: SHARED_UNIT.files, run_file: SHARED_UNIT.run_file });
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash(`${SHARED_SOLO} src/missing.test.ts`), ALLOW, 'a missing file with no dir');
+});
+
+function sharedWrapperProject(checks = []) {
+	return sharedFiles(wrapperProject({ unit: SHARED_UNIT, checks, kinds: [] }));
+}
+
+test('require-verify-wrapper should accept the unit run_file of an environment both wrapped and bare', () => {
+	const directory = sharedWrapperProject();
+	for (const command of [`${SHARED_SOLO} src/a.test.ts`, `${WRAPPER_RUN_STATE} verify gate -- ${SHARED_SOLO} src/a.test.ts`]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper should refuse the bare solo re-run of a file missing under dir or outside the unit globs', () => {
+	const directory = sharedWrapperProject();
+	for (const file of ['src/missing.test.ts', 'src/helper.ts', 'packages/shared/src/a.test.ts']) {
+		const result = runWrapper(`${SHARED_SOLO} ${file}`, directory, {});
+		assert.equal(result.code, BLOCK, `${file}: exit 2`);
+		assert.match(result.stderr, /^Blocked:/, `${file}: blocked by the hook`);
+	}
+});
+
+test('require-verify-wrapper should refuse bare and accept wrapped a solo command that equals a check of the environment', () => {
+	const directory = sharedWrapperProject([`${SHARED_SOLO} <file>`]);
+	const bare = runWrapper(`${SHARED_SOLO} src/a.test.ts`, directory, {});
+	assert.equal(bare.code, BLOCK, 'the bare run of a check is refused');
+	const wrapped = runWrapper(`${WRAPPER_RUN_STATE} verify gate -- ${SHARED_SOLO} src/a.test.ts`, directory, {});
+	assert.equal(wrapped.code, ALLOW, wrapped.stderr);
 });

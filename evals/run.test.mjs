@@ -3604,12 +3604,22 @@ describe('real setup case specs', () => {
 
 	const C12_SEED_BINDING = join(EVAL_DIR, 'cases/C12/seed/harness/project.yaml');
 
-	test('should seed C12 with the fixture binding and the security review on in backend only', () => {
+	test('should seed C12 with the fixture binding, the security review on in backend only and the unit commands declared', () => {
 		assert.equal(existsSync(C12_SEED_BINDING), true);
-		const fixture = readFileSync(join(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8');
-		const expected = fixture.replace('security_review: false', 'security_review: true');
-		assert.match(expected.slice(expected.indexOf('- id: backend'), expected.indexOf('- id: web')), /security_review: true/);
-		assert.equal(readFileSync(C12_SEED_BINDING, 'utf8'), expected);
+		const expected = parseYaml(readFileSync(join(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8'));
+		const environmentOf = (id) => expected.environments.find((environment) => environment.id === id);
+		environmentOf('backend').security_review = true;
+		for (const [id, dir] of Object.entries({
+			backend: 'apps/api',
+			web: 'apps/web',
+			storefront: 'apps/storefront',
+			shared: 'packages/shared',
+		})) {
+			const { name } = JSON.parse(readFileSync(join(EVAL_DIR, 'fixture', dir, 'package.json'), 'utf8'));
+			environmentOf(id).checks.push(`pnpm --filter ${name} exec vitest run <file>`);
+			environmentOf(id).tests.find((entry) => entry.id === 'unit').dir = dir;
+		}
+		assert.deepEqual(parseYaml(readFileSync(C12_SEED_BINDING, 'utf8')), expected);
 	});
 
 	const C12_HIDDEN_TEST = join(EVAL_DIR, 'cases/C12/hidden-tests/setup.test.mjs');

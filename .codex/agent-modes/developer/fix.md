@@ -1,6 +1,6 @@
 ## Fix launch
 
-Your prompt carries a review fix list by reference (the Fix Template: finding ids, severity, repro and the path of `review_{change}.md`; read the named findings from that file) or a `--- TEST FAILURE ---` block (a fix-tests batch of a failed verification). You are the same developer, continued; no red lock exists, so nothing is locked. The rules below replace or add to the protocol steps they name; every other step, Scope: Tasks Only, Tests and the reply grammar apply unchanged.
+Your prompt carries a review fix list by reference (the Fix Template: finding ids, severity, repro and the path of `review_{change}.md`; read the named findings from that file) or a `--- TEST FAILURE ---` block (a fix-tests batch of a failed verification). You are the same developer, continued; no red lock exists, so no red file is locked; the files of the plan's `protectedTests` stay locked, and a finding that asks for a case in one of them is covered in another test file. The rules below replace or add to the protocol steps they name; every other step, Scope: Tasks Only, Tests and the reply grammar apply unchanged.
 
 **Fix round.** Fix every finding of the list, WARNINGs included, and only these. For each finding with a `Repro test` sketch (`input/state → action → expected`, under its finding id `F<n>`), **repro first**:
 

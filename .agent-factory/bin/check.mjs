@@ -7561,7 +7561,7 @@ function optional(schema) {
 }
 
 // scripts/project-binding/environment-schema.ts
-var UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS) };
+var UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS), dir: optional(STRING) };
 var KIND_FIELDS = {
   id: STRING,
   files: STRINGS,
@@ -8229,8 +8229,8 @@ function renderTestCommandsBlock(binding) {
 
 // scripts/build/test-blocks.ts
 var ENVIRONMENT_CHECKS_HEADER = [
-  "| Env | Unit projects | Unit files | Unit file run | UI root | Checks |",
-  "|-----|---------------|------------|---------------|---------|--------|"
+  "| Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |",
+  "|-----|---------------|------------|---------------|-----|---------|--------|"
 ];
 var TEST_KINDS_HEADER = [
   "| Kind | Environment | Files | Skill | Before | Checks | Run | Dir | In session | Captures | UI |",
@@ -8243,7 +8243,8 @@ function renderEnvironmentChecksBlock(binding) {
     const unitProjects = unit?.unit_projects ?? [];
     const uiRoot = environment.ui?.source === void 0 ? EMPTY_CELL : `\`${environment.ui.source}\``;
     const fileRun = unit?.run_file ? `\`${unit.run_file}\`` : EMPTY_CELL;
-    return `| ${environment.id} | ${unitProjects.length === 0 ? EMPTY_CELL : unitProjects.join(", ")} | ${codeCell(unit?.files ?? [])} | ${fileRun} | ${uiRoot} | ${codeCell(gateOf(environment))} |`;
+    const dir = unit?.dir === void 0 ? EMPTY_CELL : `\`${unit.dir}\``;
+    return `| ${environment.id} | ${unitProjects.length === 0 ? EMPTY_CELL : unitProjects.join(", ")} | ${codeCell(unit?.files ?? [])} | ${fileRun} | ${dir} | ${uiRoot} | ${codeCell(gateOf(environment))} |`;
   });
   return [...ENVIRONMENT_CHECKS_HEADER, ...rows].join("\n");
 }
@@ -8502,7 +8503,13 @@ function environmentOutput(environment) {
     id: environment.id,
     paths: environment.paths,
     checks: gateOf(environment),
-    unit: unit && { files: unit.files, run_file: unit.run_file, unit_projects: unit.unit_projects }
+    unit: unit && {
+      files: unit.files,
+      run_file: unit.run_file,
+      unit_projects: unit.unit_projects,
+      dir: unit.dir,
+      run: unit.dir === void 0 ? void 0 : unit.run
+    }
   };
 }
 function buildAgentFactoryBinding(binding) {
@@ -8796,6 +8803,10 @@ var GITIGNORE_BEGIN = "# BEGIN harness-generated (managed by .agent-factory/bin/
 var GITIGNORE_END = "# END harness-generated";
 var GITIGNORE_ENTRIES = [
   ".agent-factory/previous/",
+  "!.agent-factory/core/",
+  "!.agent-factory/core/**",
+  "!.agent-factory/bin/",
+  "!.agent-factory/bin/**",
   ".codex/sessions/",
   ".codex/history/",
   ".codex/history.jsonl",

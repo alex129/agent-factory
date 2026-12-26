@@ -1373,8 +1373,7 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /agent-factory local/);
 		assert.ok(text.includes(root), text);
 		assert.match(text, /\d+ files? written in \d+(ms|\.\d+s|s)/);
-		assert.match(closingBoxText(text), /Next: review the diff and commit harness\/, \.agent-factory\/ and the generated files/);
-		assert.doesNotMatch(text, /\/setup/);
+		assert.match(closingBoxText(text), /Next: open Claude and run \/setup, then commit harness\/, \.agent-factory\/ and the generated files/);
 		assert.match(text, /Done/);
 	});
 
@@ -1384,7 +1383,7 @@ describe('interactive console of init and update', () => {
 		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
 		const box = closingBoxText(output());
 		assert.match(box, /\d+ files? written in/);
-		assert.match(box, /Next: review the diff and commit harness\/, \.agent-factory\/ and the generated files/);
+		assert.match(box, /Next: open Claude and run \/setup, then commit harness\/, \.agent-factory\/ and the generated files/);
 	});
 
 	test('should close update with the number of changes to decide when the migration marks one in a terminal', async () => {
@@ -1396,8 +1395,7 @@ describe('interactive console of init and update', () => {
 		const { reporter, output } = ttyConsole();
 		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
 		const text = output();
-		assert.match(closingBoxText(text), /Next: decide the 1 change marked «to decide» in harness\/project\.yaml, then commit/);
-		assert.doesNotMatch(text, /\/setup/);
+		assert.match(closingBoxText(text), /Next: decide the 1 change marked «to decide» in harness\/project\.yaml, run \/setup, then commit/);
 	});
 
 	test('should print the intro without a version when main runs update in a terminal with no tag and no --from', async () => {
@@ -1410,11 +1408,12 @@ describe('interactive console of init and update', () => {
 		assert.match(output(), /agent-factory/);
 	});
 
-	test('should print no intro and no next step when main runs update without a terminal', async () => {
+	test('should print one line naming /setup and no intro when main runs update without a terminal', async () => {
 		const root = createProjectWithoutCore();
 		const stream = captureStream(false);
 		const reporter = createReporter({ stream, errorStream: captureStream(false), env: {} });
 		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		assert.ok(stream.text().split('\n').includes('agent-factory update -> open Claude and run /setup'), stream.text());
 		assert.doesNotMatch(stream.text(), /Next:/);
 		assert.doesNotMatch(stream.text(), /agent-factory local/);
 	});
@@ -1690,5 +1689,42 @@ describe('init cleaning up the old harness', () => {
 		assert.match(workflow, /pnpm test/);
 		assert.equal(workflow, seededWorkflow.replace('      - run: pnpm harness:test\n', ''));
 		assert.ok(!existsSync(join(root, 'scripts', 'harness')));
+	});
+});
+
+describe('update in a project that ignores build and bin folders', () => {
+	test('should leave no core file ignored by git when the project ignores build/ and bin/', () => {
+		const root = createProjectWithoutCore();
+		writeFileSync(join(root, '.gitignore'), 'build/\nbin/\n');
+
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+
+		assert.equal(result.status, 0, result.stderr);
+
+		const ignored = execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '.agent-factory'], {
+			cwd: root,
+			encoding: 'utf8',
+		});
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'scripts', 'build', 'index.ts')));
+		assert.equal(ignored, '');
+	});
+});
+
+describe('update and the commands of the project', () => {
+	test('should run no test and no project command when update runs', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		for (const environment of binding.environments) {
+			environment.checks = ['touch ran-check.txt'];
+			for (const entry of environment.tests) Object.assign(entry, { run_file: 'touch ran-file.txt <file>' });
+		}
+		binding.tests.verification.dist_build = 'touch ran-build.txt';
+		writeFileSync(file, stringifyYaml(binding));
+
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+
+		assert.equal(result.status, 0, result.stderr);
+		for (const marker of ['ran-check.txt', 'ran-file.txt', 'ran-build.txt']) assert.equal(existsSync(join(root, marker)), false, marker);
 	});
 });

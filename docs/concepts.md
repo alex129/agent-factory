@@ -49,9 +49,9 @@ Per queue entry and environment the orchestrator launches one `developer` in one
 
 1. **Contract and red.** The developer writes the contract (stubs, DI, routes, empty components), then the red unit tests, each failing for the right reason, and runs `orchestrate.mjs red`, which commits them as `red` and writes `.agent-runs/red-lock_<env>.md`, listing the red files, one path per line. A `--no-pr` run commits locally at every commit point, with no push or pull request.
 2. **Green and close.** The same developer makes every green batch of the entry pass in order, without editing, deleting or moving a red file, then writes the close tests (those of the test kinds the project declares, and UI evidence) when there is close work. The engine deletes the lock file and commits the launch as `green`. A red test the developer disputes comes back as `blocked`; when the orchestrator upholds it, the file leaves the lock and the developer is relaunched.
-3. **Fix rounds** are `fix` launches: the repro test first, then the fix. No lock file exists then. They follow the verification and the review panel, and repeat until the panel approves, stalls or needs a decision.
+3. **Fix rounds** are `fix` launches: the repro test first, then the fix. No red lock file exists then. They follow the verification and the review panel, and repeat until the panel approves, stalls or needs a decision.
 
-The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. An entry exempt from the red phase has no lock file and starts at its first green step, its commit named `contract`.
+The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. A plan may also name `protectedTests`, unit test files the issue gives as the rule: the engine keeps them in `.agent-runs/red-lock_protected_tests.md` for the whole run and removes it at the last step. An entry exempt from the red phase has no red lock file and starts at its first green step, its commit named `contract`.
 
 **Context cap.** In fix rounds the orchestrator continues a developer only while its context stays at or below 350,000 tokens (`run-metrics.mjs context`); above that it launches a fresh developer with a handover.
 
@@ -67,7 +67,7 @@ A process skill is a procedure of the flow itself, kept in the core under [`skil
 | `task` | `/task`: reads the issue, detects the environment, creates the branch, hands over to the orchestrator |
 | `deliver-pr` | The delivery the `deliverer` runs |
 | `code-review-pr` | Reviewing an open pull request with the review panel |
-| `setup` | `/setup`, after `init`; run again, it adds only what is missing |
+| `setup` | `/setup`, after `init`; run again, it adds what is missing and corrects the test commands that fail |
 | `explore-implement` | `/explore-implement`: from an idea or an epic to its pull requests, chaining `explore`, `create-issue` and `task` with one confirmation |
 
 **Project skills** are the project's own recipes (how to write a repository, a component, a test), kept in `.agents/skills/<name>/SKILL.md` and registered per environment, per role (`role_skills`) or per batch type (`role_batch_skills`). Nothing is preloaded: each agent body lists its registry with one line per skill, and the orchestrator's digest names the skills each batch must read.

@@ -30,6 +30,6 @@ export function detectedLine({ binding }: { binding: Record<string, Record<strin
 export function updateNextStep(changes: string[]) {
 	const toDecide = changes.filter((change) => change.includes(' — to decide: ')).length;
 	return toDecide === 0
-		? 'Next: review the diff and commit harness/, .agent-factory/ and the generated files'
-		: `Next: decide the ${plural(toDecide, 'change')} marked «to decide» in harness/project.yaml, then commit`;
+		? 'Next: open Claude and run /setup, then commit harness/, .agent-factory/ and the generated files'
+		: `Next: decide the ${plural(toDecide, 'change')} marked «to decide» in harness/project.yaml, run /setup, then commit`;
 }

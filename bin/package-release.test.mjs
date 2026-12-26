@@ -18,6 +18,7 @@ const SCRIPT_ENTRIES = [
 	'diff-size',
 	'run-state',
 	'orchestrate',
+	'probe-tests',
 ];
 const HOOK_ENTRIES = [
 	'block-convention-writes',

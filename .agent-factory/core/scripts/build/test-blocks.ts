@@ -3,8 +3,8 @@ import { environmentsWithHarness } from './harness-environment.ts';
 import { codeCell, EMPTY_CELL, gateOf, yesNo } from './table-cells.ts';
 
 const ENVIRONMENT_CHECKS_HEADER = [
-	'| Env | Unit projects | Unit files | Unit file run | UI root | Checks |',
-	'|-----|---------------|------------|---------------|---------|--------|',
+	'| Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |',
+	'|-----|---------------|------------|---------------|-----|---------|--------|',
 ];
 const TEST_KINDS_HEADER = [
 	'| Kind | Environment | Files | Skill | Before | Checks | Run | Dir | In session | Captures | UI |',
@@ -18,7 +18,8 @@ export function renderEnvironmentChecksBlock(binding: ProjectBinding) {
 		const unitProjects = unit?.unit_projects ?? [];
 		const uiRoot = environment.ui?.source === undefined ? EMPTY_CELL : `\`${environment.ui.source}\``;
 		const fileRun = unit?.run_file ? `\`${unit.run_file}\`` : EMPTY_CELL;
-		return `| ${environment.id} | ${unitProjects.length === 0 ? EMPTY_CELL : unitProjects.join(', ')} | ${codeCell(unit?.files ?? [])} | ${fileRun} | ${uiRoot} | ${codeCell(gateOf(environment))} |`;
+		const dir = unit?.dir === undefined ? EMPTY_CELL : `\`${unit.dir}\``;
+		return `| ${environment.id} | ${unitProjects.length === 0 ? EMPTY_CELL : unitProjects.join(', ')} | ${codeCell(unit?.files ?? [])} | ${fileRun} | ${dir} | ${uiRoot} | ${codeCell(gateOf(environment))} |`;
 	});
 	return [...ENVIRONMENT_CHECKS_HEADER, ...rows].join('\n');
 }

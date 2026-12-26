@@ -88,8 +88,19 @@ function turnsOf(run: Run, slots: Slot[]): Slot[][] {
 	return turns;
 }
 
+function sharedWorktreeLine(run: Run, others: Slot[]): string {
+	const named = others.map((other) => `${other.env} (${environment(run, other.env).paths.join(', ')})`).join('; ');
+	return `Developers of ${named} work at the same time in this worktree: a file belongs to the environment whose path is the narrowest that contains it; never create or edit a file that belongs to one of those environments; when you need a file of theirs that does not exist yet, finish what does not depend on it and report \`blocked\` naming the file.`;
+}
+
+function toldOfOthers(run: Run, slot: Slot, turn: Slot[]): Slot {
+	const others = turn.filter((other) => other.env !== slot.env);
+	if (others.length === 0) return slot;
+	return { ...slot, text: (input) => `${slot.text(input)}\n${sharedWorktreeLine(run, others)}` };
+}
+
 function launchTogether(run: Run, step: Step, slots: Slot[]): SlotResult[] {
-	const results = slots.map((slot) => developer(run, slot));
+	const results = slots.map((slot) => developer(run, toldOfOthers(run, slot, slots)));
 	const waiting = results.flatMap((result) => result.launch ?? []);
 	if (waiting.length > 0) launchMissing(run, step, waiting);
 	return results;

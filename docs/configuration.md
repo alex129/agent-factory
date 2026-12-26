@@ -79,6 +79,7 @@ Each environment declares its tests once; the gate, the generated tables and the
 | `run` | string | no | The whole suite; the gate runs it after `checks`. Without it the gate runs `checks` alone |
 | `run_file` | string | yes | The command for given files, with `<file>` |
 | `unit_projects` | list of string | no | The values the `<unit project>` placeholder of `run_file` accepts |
+| `dir` | string | no | Directory the `<file>` paths of `run_file` are relative to, for the given files and for a check that matches `run_file` |
 
 Any other id is one of the project's test kinds:
 
@@ -98,7 +99,7 @@ Any other id is one of the project's test kinds:
 
 | Key | Type | Required | Holds |
 |---|---|---|---|
-| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) the developer writes with the tests; a file the red-lock file lists is the only one locked |
+| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) the developer writes with the tests; only the files a red-lock file lists are locked: an entry's red tests and the plan's `protectedTests` |
 | `ui_evidence_dir` | string | yes | Where UI evidence captures go |
 | `services_check` | string | no | Command that checks the services the test kinds need |
 | `verification` | mapping | yes | See below |
@@ -109,7 +110,7 @@ Any other id is one of the project's test kinds:
 |---|---|---|---|
 | `package_typecheck` | string | yes | Type-check command for one package |
 | `dist_packages` | list of string | yes | Packages whose change requires a build before the evidence runs |
-| `dist_build` | string | no | The command that builds them, run once before the first evidence run |
+| `dist_build` | string | no | The command that builds them, run once before the first evidence run, before the runners of every verification run and by the `/setup` probe of the test commands |
 | `harness_build`, `harness_check`, `harness_test` | string | no | Commands of the harness verification |
 | `harness` | string | no | The full harness verification; its presence adds the `harness` environment |
 

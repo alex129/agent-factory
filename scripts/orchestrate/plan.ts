@@ -1,6 +1,8 @@
+import { posix } from 'node:path';
 import { Refusal } from '../run-state/refusal.ts';
 import { environment, environmentsOf } from './environments.ts';
-import { designReference, read } from './io.ts';
+import { designReference, has, read } from './io.ts';
+import { envOfTest } from './listed-tests.ts';
 import { designIndex, digestOf, PLAN } from './paths.ts';
 import type { Entry, EnvPlan, Plan, Run } from './types.ts';
 
@@ -32,6 +34,18 @@ function checkEnvPlan(entry: Entry, env: EnvPlan, known: string[]) {
 	for (const batch of env.green ?? []) {
 		if (!Array.isArray(batch.tasks) || batch.tasks.length === 0) refuse(`a green batch of entry ${entry.id} has no task`);
 		if (!RISKS.includes(batch.risk)) refuse(`risk "${batch.risk}" of entry ${entry.id} is not one of ${RISKS.join('|')}`);
+	}
+}
+
+const isRepositoryFile = (run: Run, file: unknown) =>
+	typeof file === 'string' && !posix.isAbsolute(file) && !file.startsWith('../') && posix.normalize(file) === file && has(run, file);
+
+function checkProtectedTests(run: Run, entry: Entry, { protectedTests = [] }: EnvPlan) {
+	const where = `protectedTests of entry ${entry.id}`;
+	if (!Array.isArray(protectedTests)) refuse(`${where} is not a list of files`);
+	for (const file of protectedTests) {
+		if (!isRepositoryFile(run, file)) refuse(`${where}: ${file} is not an existing repo-relative file`);
+		if (envOfTest(run, file) === undefined) refuse(`${where}: ${file} is a file of a test kind or matches no unit test glob of any environment`);
 	}
 }
 
@@ -69,6 +83,7 @@ export function readPlan(run: Run): Plan {
 	if (!Array.isArray(plan?.entries) || plan.entries.length === 0) refuse('the plan has no entry');
 	for (const id of plan.environments ?? []) if (!known.includes(id)) refuse(`unknown environment "${id}"`);
 	for (const entry of plan.entries) checkEntry(entry, known);
+	for (const entry of plan.entries) for (const env of entry.envs) checkProtectedTests(run, entry, env);
 	checkDesign(run, plan);
 	return plan;
 }

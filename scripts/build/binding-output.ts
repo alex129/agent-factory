@@ -59,7 +59,13 @@ function environmentOutput(environment: ProjectEnvironment) {
 		id: environment.id,
 		paths: environment.paths,
 		checks: gateOf(environment),
-		unit: unit && { files: unit.files, run_file: unit.run_file, unit_projects: unit.unit_projects },
+		unit: unit && {
+			files: unit.files,
+			run_file: unit.run_file,
+			unit_projects: unit.unit_projects,
+			dir: unit.dir,
+			run: unit.dir === undefined ? undefined : unit.run,
+		},
 	};
 }
 

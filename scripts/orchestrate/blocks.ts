@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { recordedEpic } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { unique } from './environments.ts';
-import { metrics } from './io.ts';
-import { ENGINE } from './paths.ts';
+import { metrics, remove } from './io.ts';
+import { ENGINE, PROTECTED_LOCK } from './paths.ts';
 import { Halt } from './signals.ts';
 import type { Run, Step } from './types.ts';
 
@@ -29,6 +29,7 @@ function nextLines(run: Run, id: string): string[] {
 }
 
 export function block(run: Run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }: Step): string {
+	if (id === 'done' || id === 'stopped') remove(run, PROTECTED_LOCK);
 	return [
 		`Step: ${id} — ${title}`,
 		...fragments.map((name) => fragment(run, name)),

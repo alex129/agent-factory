@@ -13,7 +13,7 @@ export function declaredTemplates(binding: Partial<Binding> | undefined, kind: s
 		...kinds.flatMap((item) => item.checks ?? []),
 	];
 	if (kind === 'final') return runs;
-	if (kind === 'gate') return checks;
+	if (kind === 'gate') return [...checks, ...unitRunFiles(binding)];
 	return [...checks, ...runs];
 }
 
