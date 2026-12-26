@@ -19,6 +19,7 @@ const SCRIPT_ENTRIES = [
 	'run-state',
 	'orchestrate',
 	'probe-tests',
+	'publish-evidence',
 ];
 const HOOK_ENTRIES = [
 	'block-convention-writes',

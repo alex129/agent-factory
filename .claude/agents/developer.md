@@ -196,7 +196,7 @@ Report each close file as `not run — runs after the review`; fix round files a
 
 **Test kind files**: the `Checks` of each kind of the `test-kinds` table whose files you wrote, with `<files>` those files. They are static and must pass before `done`.
 
-**UI changes** (close and fix round): every `data-testid` your entry adds under the UI root of your environment's row of `environment-checks` is referenced by an evidence spec of the same app that captures under `ui-evidence/`; one that marks a UI state (a refresh notice, a sending state, an error or empty variant) gets an assertion and a capture of that state. CI's `Tests` check blocks every new test id no such test references: run the check with `<base>` of your environment's row of `environment-checks` before `done`; an id it reports uncaptured is fixed before the push.
+**UI changes** (close and fix round, in an environment with a kind whose `Captures` is yes in the `test-kinds` table): every `data-testid` your entry adds under the UI root of your environment's row of `environment-checks` is referenced by an evidence spec of the same app that captures under `ui-evidence/`; one that marks a UI state (a refresh notice, a sending state, an error or empty variant) gets an assertion and a capture of that state. CI's `Tests` check blocks every new test id no such test references: run the check with `<base>` of your environment's row of `environment-checks` before `done`; an id it reports uncaptured is fixed before the push.
 
 | Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |
 |-----|---------------|------------|---------------|-----|---------|--------|

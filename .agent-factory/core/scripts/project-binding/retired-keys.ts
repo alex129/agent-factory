@@ -18,6 +18,12 @@ export const RETIRED_KEYS: RetiredKey[] = [
 	{ key: 'graph.branch', hint: 'removed: `graph.setup` says how to obtain the graph' },
 	{ key: 'graph.local', hint: 'removed: `graph.setup` says how to obtain the graph' },
 	{ key: 'ci.watch_runner', hint: 'removed: the core runs its own watcher' },
+	{
+		key: 'ci.names.publish_ui_evidence',
+		hint: "removed: the delivery publishes the UI captures itself, so delete your project's own publish job and cleanup workflow; `ci.ui_evidence.branch: none` keeps publication off",
+		decide: true,
+	},
+	{ key: 'ci.ui_evidence.burn_in_artifact', hint: 'removed: delete it, the delivery publishes the UI captures itself', decide: true },
 ];
 
 export const RETIRED_DEFAULTS = [

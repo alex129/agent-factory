@@ -254,7 +254,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 - serial mode only for tests that genuinely chain; no dependence on time, randomness, locale, timezone or an unawaited background job;
 - no added retries, skip, fixme, slow markers or timeouts; a pre-existing failure is reported, not patched, unless the digest puts it in scope.
 
-**UI evidence**, on a UI environment when the block changes what a user sees: the tests (unit tests plus `*.evidence.test.ts` evidence specs, in the kinds that capture per the `test-kinds` table) assert, then capture, every UI state the block introduces or changes, as the testing skills define it. A missing capture is a `Tests` finding. For visual fidelity you review code only: the `design-reviewer` compares the captures with the design.
+**UI evidence**, on a UI environment with a kind whose `Captures` is yes in the `test-kinds` table, when the block changes what a user sees: the tests (unit tests plus `*.evidence.test.ts` evidence specs, in the kinds that capture per the `test-kinds` table) assert, then capture, every UI state the block introduces or changes, as the testing skills define it. A missing capture is a `Tests` finding. For visual fidelity you review code only: the `design-reviewer` compares the captures with the design.
 
 ## Project skills (load on demand)
 

@@ -7437,7 +7437,13 @@ var RETIRED_KEYS = [
   { key: "graph.unpack", renamedTo: "graph.setup" },
   { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
   { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" },
+  {
+    key: "ci.names.publish_ui_evidence",
+    hint: "removed: the delivery publishes the UI captures itself, so delete your project's own publish job and cleanup workflow; `ci.ui_evidence.branch: none` keeps publication off",
+    decide: true
+  },
+  { key: "ci.ui_evidence.burn_in_artifact", hint: "removed: delete it, the delivery publishes the UI captures itself", decide: true }
 ];
 var RETIRED_DEFAULTS = [
   {
@@ -7546,7 +7552,7 @@ var ENVIRONMENT_SCHEMA = strictShape({
   security_review: BOOLEAN,
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
-  ui: optional(shape({ source: STRING })),
+  ui: optional(shape({ source: STRING, captures: optional(BOOLEAN) })),
   tests: { ...listOf(TEST_ENTRY_SCHEMA, "id"), uniqueIds: true }
 });
 var VERIFICATION_SCHEMA = shape({
@@ -7935,6 +7941,9 @@ var import_yaml9 = __toESM(require_dist(), 1);
 // scripts/project-binding/migrate-tests.ts
 var import_yaml10 = __toESM(require_dist(), 1);
 
+// scripts/retry.ts
+var SERVER_ERROR = /HTTP 5\d\d/;
+
 // scripts/watch-run.ts
 var TESTS_KIND = "tests";
 var KINDS = [TESTS_KIND];
@@ -7952,7 +7961,6 @@ var COMPLETED_STATUS = "completed";
 var TESTS_LISTING_SIZE = 20;
 var API_RETRIES = 3;
 var API_PAUSE_MS = 3e4;
-var SERVER_ERROR = /HTTP 5\d\d/;
 var MS_PER_SECOND = 1e3;
 var MS_PER_MINUTE = 6e4;
 var EXIT_OUTCOME = 0;

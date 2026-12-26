@@ -7460,7 +7460,13 @@ var RETIRED_KEYS = [
   { key: "graph.unpack", renamedTo: "graph.setup" },
   { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
   { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" },
+  {
+    key: "ci.names.publish_ui_evidence",
+    hint: "removed: the delivery publishes the UI captures itself, so delete your project's own publish job and cleanup workflow; `ci.ui_evidence.branch: none` keeps publication off",
+    decide: true
+  },
+  { key: "ci.ui_evidence.burn_in_artifact", hint: "removed: delete it, the delivery publishes the UI captures itself", decide: true }
 ];
 var RETIRED_DEFAULTS = [
   {
@@ -7576,7 +7582,7 @@ var ENVIRONMENT_SCHEMA = strictShape({
   security_review: BOOLEAN,
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
-  ui: optional(shape({ source: STRING })),
+  ui: optional(shape({ source: STRING, captures: optional(BOOLEAN) })),
   tests: { ...listOf(TEST_ENTRY_SCHEMA, "id"), uniqueIds: true }
 });
 var VERIFICATION_SCHEMA = shape({
@@ -7953,10 +7959,9 @@ var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith(
 var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
 var inPaths = (entry, file) => entry.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
 var claims = (entry, file) => entry.paths.some((path2) => !isRoot(path2) && isUnder(path2, file));
+var claimingEnvironment = (binding, file) => environmentsOf(binding).find((entry) => claims(entry, file))?.id;
 function environmentOfFile(run, file) {
-  const all = environmentsOf(run.binding);
-  const narrower = all.find((entry) => claims(entry, file));
-  return (narrower ?? all.find((entry) => inPaths(entry, file)))?.id;
+  return claimingEnvironment(run.binding, file) ?? environmentsOf(run.binding).find((entry) => inPaths(entry, file))?.id;
 }
 
 // scripts/probe-tests/command.ts

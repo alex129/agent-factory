@@ -9,14 +9,13 @@ import { gitOut, has } from './io.ts';
 import { resumed } from './launches.ts';
 import { blockStart, currentBranchName } from './repository.ts';
 import { ops, register } from './run-record.ts';
+import { sleep } from '../retry.ts';
 import type { Entry, Run } from './types.ts';
 
 const COMMIT_MUTEX = `${RUNS}/commit.lock`;
 const MUTEX_TIMEOUT_MS = 30_000;
 const MUTEX_RETRY_MS = 200;
 const TRAILER = 'Agent-Environment';
-
-const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 function acquire(mutex: string) {
 	const deadline = Date.now() + MUTEX_TIMEOUT_MS;
