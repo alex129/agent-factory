@@ -11,6 +11,7 @@ import { gitOut, has, metrics, read, remove } from './io.ts';
 import { attempts, launchMissing, recordFailure, status } from './launches.ts';
 import { answerFile, digestOf, RESULT, SUMMARY } from './paths.ts';
 import { requiredPlan } from './plan.ts';
+import { sectionOf } from './reports.ts';
 import { baseBranch, baseRef, branchRef, currentBranchName, projectBase } from './repository.ts';
 import { writeResult } from './result.ts';
 import { accept, accepted, once, ops } from './run-record.ts';
@@ -66,8 +67,12 @@ export function unstackBranch(run: Run, blocker: string, merged: string): string
 	return ref;
 }
 
+const delivererReport = (turn: number) => `${RUNS}/deliver_none${turn === 1 ? '' : `-r${turn}`}.md`;
+
+const finalReport = (final: string) => `${RUNS}/verify_none_${final}.md`;
+
 function delivererLaunch(run: Run, name: string, turn: number): Launch {
-	const report = `${RUNS}/deliver_none${turn === 1 ? '' : `-r${turn}`}.md`;
+	const report = delivererReport(turn);
 	return {
 		role: 'deliverer',
 		name,
@@ -124,6 +129,16 @@ function clearCaptures(run: Run, name: string, listed: string[]) {
 	accept(run, cleared);
 }
 
+const HANDED_BACK_FINAL_RUN = /^\s*-\s*\W*(?:kind:\s*)?final-run\b/m;
+
+function unresolvedFirstReport(run: Run, turn: number): string[] {
+	const first = finalReport('final1');
+	if (!run.finalRun?.includes(first)) return [];
+	const previous = delivererReport(turn - 1);
+	const resolved = status(run, deliverName(turn - 1), previous) === 'done';
+	return resolved || HANDED_BACK_FINAL_RUN.test(sectionOf(read(run, previous), 'Handback')) ? [] : [first];
+}
+
 function deliverLaunches(run: Run, state: State, name: string) {
 	const turn = state.delivery;
 	const deliverer = delivererLaunch(run, name, turn);
@@ -135,9 +150,9 @@ function deliverLaunches(run: Run, state: State, name: string) {
 	const files = again ? recaptured : listed;
 	if (files.length === 0) return { deliverer, launches: [deliverer] };
 	const final = `final1${again ? `-r${turn}` : ''}`;
-	const report = `${RUNS}/verify_none_${final}.md`;
+	const report = finalReport(final);
 	clearCaptures(run, final, files);
-	run.finalRun = `running — ${report}`;
+	run.finalRun = `running — ${[...(again ? unresolvedFirstReport(run, turn) : []), report].join(', ')}`;
 	return { deliverer, launches: [deliverer, finalLaunch(run, { name: final, report }, files)] };
 }
 

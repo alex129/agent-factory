@@ -52,6 +52,10 @@ export function pushEvidence(cwd: string, evidence: Evidence) {
 	let refusal = '';
 	for (let attempt = 0; attempt < TRIES; attempt += 1) {
 		const tip = remoteTip(cwd, evidence.branch);
+		if (tip !== '' && git(cwd, ['cat-file', '-e', `${tip}^{commit}`]).status !== 0) {
+			refusal = 'the branch moved while it was fetched';
+			continue;
+		}
 		const commit = commitOf(cwd, tip, evidence);
 		const pushed = git(cwd, ['push', `--force-with-lease=${ref}:${tip}`, 'origin', `${commit}:${ref}`]);
 		if (pushed.status === 0) return;

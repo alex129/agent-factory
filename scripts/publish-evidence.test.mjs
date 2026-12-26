@@ -37,6 +37,14 @@ const print = (value) => {
 	const lines = option('--jq') === '.[] | @json' && Array.isArray(value) ? value.map((item) => JSON.stringify(item)) : [JSON.stringify(value)];
 	process.stdout.write(lines.join('\\n') + (lines.length ? '\\n' : ''));
 };
+const failure = (state.failures || []).find((item) => item.method === method && item.times > 0);
+if (failure) {
+	failure.times -= 1;
+	if (failure.applies) state.comments.push({ id: 100 + state.comments.length, body, html_url: 'u' });
+	save();
+	process.stderr.write('gh: HTTP ' + failure.status + '\\n');
+	process.exit(1);
+}
 if (state.failing) {
 	save();
 	process.stderr.write('gh: HTTP 500\\n');
@@ -52,7 +60,11 @@ const pull = (number) => ({
 const comment = route.match(/^issues\\/comments\\/(\\d+)$/);
 if (route === 'pulls') print(Object.keys(state.pulls).filter((number) => state.pulls[number].state === 'open').map(pull));
 else if (/^pulls\\/\\d+$/.test(route)) print(pull(route.split('/')[1]));
-else if (/^issues\\/\\d+\\/comments$/.test(route) && method === 'GET') print(state.comments);
+else if (/^issues\\/\\d+\\/comments$/.test(route) && method === 'GET' && state.commentsFailing) {
+	save();
+	process.stderr.write('gh: HTTP 500\\n');
+	process.exit(1);
+} else if (/^issues\\/\\d+\\/comments$/.test(route) && method === 'GET') print(state.comments);
 else if (/^issues\\/\\d+\\/comments$/.test(route) && method === 'POST') {
 	const id = 100 + state.comments.length;
 	const created = { id, body, html_url: 'https://github.com/${REPO}/pull/7#issuecomment-' + id };
@@ -160,6 +172,29 @@ function commitOfFolders(project, folders, ref) {
 	return git(scratch, 'rev-parse', 'HEAD');
 }
 
+function orphanOf(project, commit) {
+	identify(project.remote);
+	return git(project.remote, 'commit-tree', `${commit}^{tree}`, '-m', 'evidence');
+}
+
+function movingBranchAfterListing(project, sha) {
+	const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+	const moved = join(createTempDir('af-wrapper'), 'moved');
+	const wrapper = join(project.gh.directory, 'git');
+	const lines = [
+		'#!/bin/sh',
+		`if [ "$1" = ls-remote ] && [ ! -e '${moved}' ]; then`,
+		`  : > '${moved}'`,
+		`  '${real}' "$@"`,
+		`  exec '${real}' --git-dir='${project.remote}' update-ref refs/heads/${BRANCH} ${sha}`,
+		'fi',
+		`exec '${real}' "$@"`,
+		'',
+	];
+	writeFileSync(wrapper, lines.join('\n'));
+	chmodSync(wrapper, 0o755);
+}
+
 function movingBranchBeforePush(project, competing, times) {
 	const log = join(createTempDir('af-hook'), 'pushes');
 	const hook = join(project.root, '.git', 'hooks', 'pre-push');
@@ -230,6 +265,97 @@ describe('publish-evidence: the first publish', () => {
 	});
 });
 
+describe('publish-evidence: captures saved at the repository root', () => {
+	test('should group them by the environment their name starts with when no environment path holds them', () => {
+		const project = createProject({ captures: ['ui-evidence/EVAL-1/storefront-01-home.png', 'ui-evidence/EVAL-1/web-02-list.png'] });
+
+		const line = published(project);
+
+		assert.equal(line, `published (1 web / 1 storefront) — https://github.com/${REPO}/pull/7#issuecomment-100`);
+		assert.match(ghState(project).comments[0].body, /^#+ web$[\s\S]*02\. list[\s\S]*^#+ storefront$[\s\S]*01\. home/m);
+	});
+
+	test('should publish a capture that is committed because it is not ignored', () => {
+		const project = createProject({ captures: [] });
+		write(project.root, '.gitignore', 'node_modules/\n');
+		write(project.root, LIST, `png ${LIST}`);
+		git(project.root, 'add', '-A');
+		git(project.root, 'commit', '--quiet', '-m', 'commit a capture');
+
+		const line = published(project);
+
+		assert.match(line, /^published \(1 storefront\) — /);
+		assert.deepEqual(branchFiles(project), [`pr-7/${SHA}/${LIST}`]);
+	});
+});
+
+describe('publish-evidence: a comment that cannot be written', () => {
+	const failing = (project, ...failures) => editGh(project, (state) => (state.failures = failures));
+	const callsOf = (project, method) => ghState(project).calls.filter((call) => call.startsWith(`${method} `)).length;
+
+	function alreadyPublished() {
+		const project = createProject();
+		published(project);
+		return project;
+	}
+
+	test('should retry the update so the comment points to images the branch holds when gh fails once on it', () => {
+		const project = alreadyPublished();
+		failing(project, { method: 'PATCH', status: 502, times: 1 });
+
+		const line = published(project, { sha: NEXT_SHA });
+
+		assert.match(line, /^published /);
+		assert.ok(ghState(project).comments[0].body.includes(urlOf(LIST, NEXT_SHA)));
+		assert.ok(branchFiles(project).includes(`pr-7/${NEXT_SHA}/${LIST}`));
+		assert.equal(callsOf(project, 'PATCH'), 2);
+	});
+
+	test('should say the captures were pushed and the comment not updated when every update fails', () => {
+		const project = alreadyPublished();
+		failing(project, { method: 'PATCH', status: 500, times: 100 });
+
+		const line = published(project, { sha: NEXT_SHA });
+
+		assert.match(line, /^not captured — the captures were pushed and the comment was not updated: .*HTTP 500/);
+		assert.ok(branchFiles(project).includes(`pr-7/${NEXT_SHA}/${LIST}`));
+		assert.equal(callsOf(project, 'PATCH'), 4);
+	});
+
+	test('should not retry the update when the failure is not a server error', () => {
+		const project = alreadyPublished();
+		failing(project, { method: 'PATCH', status: 422, times: 100 });
+
+		const line = published(project, { sha: NEXT_SHA });
+
+		assert.match(line, /^not captured — the captures were pushed and the comment was not updated: .*HTTP 422/);
+		assert.equal(callsOf(project, 'PATCH'), 1);
+	});
+
+	for (const applies of [false, true]) {
+		test(`should leave one comment when a create that ${applies ? 'did' : 'did not'} write it answers a server error`, () => {
+			const project = createProject();
+			failing(project, { method: 'POST', status: 500, times: 1, applies });
+
+			const line = published(project);
+
+			assert.match(line, /^published /);
+			assert.equal(ghState(project).comments.length, 1);
+		});
+	}
+
+	test('should push nothing when the comments cannot be listed', () => {
+		const project = alreadyPublished();
+		const tip = branchTip(project);
+		editGh(project, (state) => (state.commentsFailing = true));
+
+		const line = published(project, { sha: NEXT_SHA });
+
+		assert.match(line, /^not captured — gh failed/);
+		assert.equal(branchTip(project), tip);
+	});
+});
+
 describe('publish-evidence: a later publish', () => {
 	test('should replace the folder of the pull request when it publishes again', () => {
 		const project = createProject();
@@ -265,6 +391,41 @@ describe('publish-evidence: a later publish', () => {
 	});
 });
 
+describe('publish-evidence: the folders it keeps', () => {
+	const open = (...numbers) => Object.fromEntries(numbers.map((number) => [number, { state: 'open' }]));
+	const OWN = [`pr-7/${SHA}/${TOTAL}`, `pr-7/${SHA}/${LIST}`];
+	const cases = [
+		['keep the folder of a pull request with a number of two digits', 'pr-12', ['pr-12/sha/shot.png']],
+		['drop a folder whose name goes on after the number of an open pull request', 'pr-8-old', []],
+	];
+
+	for (const [behaviour, folder, kept] of cases) {
+		test(`should ${behaviour}`, () => {
+			const project = createProject({ gh: { pulls: open(7, 8, 12) } });
+			commitOfFolders(project, [folder], BRANCH);
+
+			published(project);
+
+			assert.deepEqual(branchFiles(project), [...kept, ...OWN].sort());
+		});
+	}
+
+	test('should drop a file named like the folder of an open pull request', () => {
+		const project = createProject({ gh: { pulls: open(7, 8) } });
+		const scratch = createTempDir('af-seed');
+		git(scratch, 'init', '--quiet');
+		identify(scratch);
+		write(scratch, 'pr-8', 'not a folder');
+		git(scratch, 'add', '-A');
+		git(scratch, 'commit', '--quiet', '-m', 'evidence');
+		git(scratch, 'push', '--quiet', project.remote, `HEAD:refs/heads/${BRANCH}`);
+
+		published(project);
+
+		assert.deepEqual(branchFiles(project), OWN);
+	});
+});
+
 describe('publish-evidence: a rejected lease', () => {
 	const PULLS = { 7: { state: 'open' }, 8: { state: 'open' }, 9: { state: 'open' } };
 
@@ -283,6 +444,20 @@ describe('publish-evidence: a rejected lease', () => {
 		assert.match(line, /^published /);
 		assert.equal(pushes(), 2);
 		assert.deepEqual(branchFiles(project), [`pr-7/${SHA}/${TOTAL}`, `pr-7/${SHA}/${LIST}`, 'pr-8/sha/shot.png']);
+		assert.equal(commitsOfBranch(project), '1');
+	});
+
+	test('should publish on the new tip when another delivery replaces the branch between listing and fetching it', () => {
+		const project = createProject({ gh: { pulls: PULLS } });
+		const first = commitOfFolders(project, ['pr-8'], 'first');
+		const second = commitOfFolders(project, ['pr-9'], 'second');
+		git(project.remote, 'update-ref', `refs/heads/${BRANCH}`, orphanOf(project, first));
+		movingBranchAfterListing(project, orphanOf(project, second));
+
+		const line = published(project);
+
+		assert.match(line, /^published /);
+		assert.deepEqual(branchFiles(project), [`pr-7/${SHA}/${TOTAL}`, `pr-7/${SHA}/${LIST}`, 'pr-9/sha/shot.png']);
 		assert.equal(commitsOfBranch(project), '1');
 	});
 

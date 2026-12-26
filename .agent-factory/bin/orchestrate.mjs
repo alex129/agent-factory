@@ -8070,10 +8070,9 @@ var overlap = (left, right) => {
   return isUnder(left, right) || isUnder(right, left);
 };
 var pathsOverlap = (first, second) => first.paths.some((left) => second.paths.some((right) => overlap(left, right)));
+var claimingEnvironment = (binding, file) => environmentsOf(binding).find((entry2) => claims(entry2, file))?.id;
 function environmentOfFile(run, file) {
-  const all = environmentsOf(run.binding);
-  const narrower = all.find((entry2) => claims(entry2, file));
-  return (narrower ?? all.find((entry2) => inPaths(entry2, file)))?.id;
+  return claimingEnvironment(run.binding, file) ?? environmentsOf(run.binding).find((entry2) => inPaths(entry2, file))?.id;
 }
 function outsideRuns(files) {
   return unique(files.filter((file) => file !== "" && !file.startsWith(`${RUNS}/`)));
@@ -9121,12 +9120,14 @@ function blockStart(run) {
   return gitOut(run, "merge-base", baseRef(run), "HEAD") || recordedHarnessVersion(metrics(run)) || gitOut(run, "rev-list", "--max-parents=0", "HEAD");
 }
 
+// scripts/retry.ts
+var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 // scripts/orchestrate/commits.ts
 var COMMIT_MUTEX = `${RUNS}/commit.lock`;
 var MUTEX_TIMEOUT_MS = 3e4;
 var MUTEX_RETRY_MS = 200;
 var TRAILER = "Agent-Environment";
-var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function acquire(mutex) {
   const deadline = Date.now() + MUTEX_TIMEOUT_MS;
   for (; ; ) {
@@ -10240,8 +10241,10 @@ function unstackBranch(run, blocker, merged) {
   ops(run, `base=${base}`);
   return ref;
 }
+var delivererReport = (turn) => `${RUNS}/deliver_none${turn === 1 ? "" : `-r${turn}`}.md`;
+var finalReport = (final) => `${RUNS}/verify_none_${final}.md`;
 function delivererLaunch(run, name, turn) {
-  const report = `${RUNS}/deliver_none${turn === 1 ? "" : `-r${turn}`}.md`;
+  const report = delivererReport(turn);
   return {
     role: "deliverer",
     name,
@@ -10291,6 +10294,14 @@ function clearCaptures(run, name, listed) {
   if (dir) for (const file of listCaptures(run.cwd, { dir, issues }, ["--others", "--ignored", "--exclude-standard"])) remove(run, file);
   accept(run, cleared);
 }
+var HANDED_BACK_FINAL_RUN = /^\s*-\s*\W*(?:kind:\s*)?final-run\b/m;
+function unresolvedFirstReport(run, turn) {
+  const first = finalReport("final1");
+  if (!run.finalRun?.includes(first)) return [];
+  const previous = delivererReport(turn - 1);
+  const resolved = status(run, deliverName(turn - 1), previous) === "done";
+  return resolved || HANDED_BACK_FINAL_RUN.test(sectionOf(read(run, previous), "Handback")) ? [] : [first];
+}
 function deliverLaunches(run, state, name) {
   const turn = state.delivery;
   const deliverer = delivererLaunch(run, name, turn);
@@ -10302,9 +10313,9 @@ function deliverLaunches(run, state, name) {
   const files = again ? recaptured : listed;
   if (files.length === 0) return { deliverer, launches: [deliverer] };
   const final = `final1${again ? `-r${turn}` : ""}`;
-  const report = `${RUNS}/verify_none_${final}.md`;
+  const report = finalReport(final);
   clearCaptures(run, final, files);
-  run.finalRun = `running \u2014 ${report}`;
+  run.finalRun = `running \u2014 ${[...again ? unresolvedFirstReport(run, turn) : [], report].join(", ")}`;
   return { deliverer, launches: [deliverer, finalLaunch2(run, { name: final, report }, files)] };
 }
 function launchDelivery(run, state) {

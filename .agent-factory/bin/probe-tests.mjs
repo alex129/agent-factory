@@ -7959,10 +7959,9 @@ var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith(
 var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
 var inPaths = (entry, file) => entry.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
 var claims = (entry, file) => entry.paths.some((path2) => !isRoot(path2) && isUnder(path2, file));
+var claimingEnvironment = (binding, file) => environmentsOf(binding).find((entry) => claims(entry, file))?.id;
 function environmentOfFile(run, file) {
-  const all = environmentsOf(run.binding);
-  const narrower = all.find((entry) => claims(entry, file));
-  return (narrower ?? all.find((entry) => inPaths(entry, file)))?.id;
+  return claimingEnvironment(run.binding, file) ?? environmentsOf(run.binding).find((entry) => inPaths(entry, file))?.id;
 }
 
 // scripts/probe-tests/command.ts

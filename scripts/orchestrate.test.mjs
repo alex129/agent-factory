@@ -4136,6 +4136,46 @@ describe('next: the captures of a delivery', () => {
 		assert.equal(present(run, IGNORED), false);
 	});
 
+	const FIRST_REPORT = '.agent-runs/verify_none_final1.md';
+
+	function handedBackAfterDelivery(binding, ...kinds) {
+		const { run } = approved(binding);
+		let result = okNext(run);
+		if (rolesOf(result.stdout).length === 0) {
+			write(run.root, '.agent-runs/answer_final.md', `${IMPACTED}\n`);
+			result = okNext(run);
+		}
+		const lines = [];
+		for (const [index, kind] of kinds.entries()) {
+			const items = `- ${kind} — the run failed — CI loop`;
+			for (const launch of launchesOf(result.stdout))
+				submit(run, launch, launch.role === 'deliverer' ? `Status: blocked\n\n## Delivery\n\n### Handback\n${items}\n` : 'Status: done\n');
+			okNext(run);
+			result = changedAfterDelivery(run, index + 1);
+			lines.push({ line: finalRunOfResult(run), report: reportOf(run, launchOf(result, 'verify-runner')) });
+		}
+		return lines;
+	}
+
+	const IMPACTED = 'apps/api/integration/total.test.ts';
+	const impacted = {
+		binding: (binding) => capturesAndSessionless(binding),
+	};
+
+	test('should keep the first final report named beside the capture report when the deliverer stops before resolving it', () => {
+		const [second, third] = handedBackAfterDelivery(impacted.binding, 'ci', 'ci');
+
+		assert.equal(second.line, `running — ${FIRST_REPORT}, ${second.report}`);
+		assert.equal(third.line, `running — ${FIRST_REPORT}, ${third.report}`);
+	});
+
+	test('should name only the capture report when the deliverer handed the first one back as final-run', () => {
+		const [second, third] = handedBackAfterDelivery(impacted.binding, 'final-run', 'ci');
+
+		assert.equal(second.line, `running — ${second.report}`);
+		assert.equal(third.line, `running — ${third.report}`);
+	});
+
 	test('should launch no capture run when the answer is Relaunch with no change', () => {
 		const { run, result } = deliveredCaptures();
 		const report = reportOf(run, launchOf(result, 'verify-runner'));

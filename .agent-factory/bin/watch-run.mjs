@@ -7941,6 +7941,9 @@ var import_yaml9 = __toESM(require_dist(), 1);
 // scripts/project-binding/migrate-tests.ts
 var import_yaml10 = __toESM(require_dist(), 1);
 
+// scripts/retry.ts
+var SERVER_ERROR = /HTTP 5\d\d/;
+
 // scripts/watch-run.ts
 var TESTS_KIND = "tests";
 var KINDS = [TESTS_KIND];
@@ -7958,7 +7961,6 @@ var COMPLETED_STATUS = "completed";
 var TESTS_LISTING_SIZE = 20;
 var API_RETRIES = 3;
 var API_PAUSE_MS = 3e4;
-var SERVER_ERROR = /HTTP 5\d\d/;
 var MS_PER_SECOND = 1e3;
 var MS_PER_MINUTE = 6e4;
 var EXIT_OUTCOME = 0;

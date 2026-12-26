@@ -8004,6 +8004,10 @@ function pushEvidence(cwd, evidence) {
   let refusal = "";
   for (let attempt = 0; attempt < TRIES; attempt += 1) {
     const tip = remoteTip(cwd, evidence.branch);
+    if (tip !== "" && git(cwd, ["cat-file", "-e", `${tip}^{commit}`]).status !== 0) {
+      refusal = "the branch moved while it was fetched";
+      continue;
+    }
     const commit = commitOf(cwd, tip, evidence);
     const pushed = git(cwd, ["push", `--force-with-lease=${ref}:${tip}`, "origin", `${commit}:${ref}`]);
     if (pushed.status === 0) return;
@@ -8032,35 +8036,48 @@ var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith(
 var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
 var inPaths = (entry, file) => entry.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
 var claims = (entry, file) => entry.paths.some((path2) => !isRoot(path2) && isUnder(path2, file));
+var claimingEnvironment = (binding, file) => environmentsOf(binding).find((entry) => claims(entry, file))?.id;
 function environmentOfFile(run2, file) {
-  const all = environmentsOf(run2.binding);
-  const narrower = all.find((entry) => claims(entry, file));
-  return (narrower ?? all.find((entry) => inPaths(entry, file)))?.id;
+  return claimingEnvironment(run2.binding, file) ?? environmentsOf(run2.binding).find((entry) => inPaths(entry, file))?.id;
 }
 
 // scripts/publish-evidence/comment.ts
 var UNPLACED = "other";
+function namedEnvironment(ids, capture) {
+  const name = posix3.basename(capture);
+  return ids.filter((id) => name.startsWith(`${id}-`)).sort((left, right) => right.length - left.length)[0];
+}
 function groupByEnvironment(binding, captures) {
-  const placed = captures.map((capture) => ({ capture, environment: environmentOfFile({ binding }, capture) ?? UNPLACED }));
-  return [...binding.environments.map((entry) => entry.id), "harness", UNPLACED].map((environment) => ({
+  const ids = environmentsOf(binding).map((entry) => entry.id);
+  const environmentOfCapture = (capture) => claimingEnvironment(binding, capture) ?? namedEnvironment(ids, capture) ?? environmentOfFile({ binding }, capture) ?? UNPLACED;
+  const placed = captures.map((capture) => ({ capture, environment: environmentOfCapture(capture) }));
+  return [...ids, UNPLACED].map((environment) => ({
     environment,
     captures: placed.filter((item) => item.environment === environment).map((item) => item.capture)
   })).filter((group) => group.captures.length > 0);
 }
-var captionOf = (capture) => posix3.basename(capture, ".png").replace(/^(\d+)-/, "$1. ").replaceAll("-", " ");
+function captionOf(capture, environment) {
+  const name = posix3.basename(capture, ".png");
+  const prefix = `${environment}-`;
+  const own = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  return own.replace(/^(\d+)-/, "$1. ").replaceAll("-", " ");
+}
 function urlOf({ forgeUrl, repo, branch, pr, sha }, capture) {
   const path2 = capture.split("/").map(encodeURIComponent).join("/");
   return `${forgeUrl}/${repo}/blob/${branch}/pr-${pr}/${sha}/${path2}?raw=true`;
 }
 function commentBody(marker, location, groups) {
-  const images = (capture) => `${captionOf(capture)}
+  const images = (environment) => (capture) => {
+    const caption = captionOf(capture, environment);
+    return `${caption}
 
-![${captionOf(capture)}](${urlOf(location, capture)})`;
+![${caption}](${urlOf(location, capture)})`;
+  };
   return [
     marker,
     "### UI evidence",
     `Commit ${location.sha}`,
-    ...groups.flatMap((group) => [`#### ${group.environment}`, ...group.captures.map(images)])
+    ...groups.flatMap((group) => [`#### ${group.environment}`, ...group.captures.map(images(group.environment))])
   ].join("\n\n");
 }
 var countsOf = (groups) => groups.map((group) => `${group.captures.length} ${group.environment}`).join(" / ");
@@ -8089,11 +8106,17 @@ function github(cwd, repo) {
   };
 }
 
+// scripts/retry.ts
+var SERVER_ERROR = /HTTP 5\d\d/;
+var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 // scripts/publish-evidence.ts
 var EXIT_USAGE = 2;
 var USAGE = "Usage: publish-evidence.mjs --repo <owner/repo> --pr <n> --sha <sha> --issue <id>\u2026 [--keep <reason>]";
 var REQUIRED = ["--repo", "--pr", "--sha", "--issue"];
 var OPTIONS = [...REQUIRED, "--keep"];
+var COMMENT_RETRIES = 3;
+var COMMENT_PAUSE_MS = 1e3;
 var NotCaptured = class extends Error {
 };
 function parseArgs(argv) {
@@ -8124,6 +8147,19 @@ function settingsOf() {
   return { binding, dir: binding.tests.ui_evidence_dir, branch, forgeUrl, marker };
 }
 var commentOf = (hub, pr, marker) => hub.comments(pr).find((comment) => comment.body.startsWith(marker));
+function writeComment(hub, { pr, marker, body, existing }) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const target = attempt === 0 ? existing : commentOf(hub, pr, marker);
+      return target ? hub.editComment(target.id, body) : hub.createComment(pr, body);
+    } catch (error) {
+      const { message } = error;
+      if (attempt >= COMMENT_RETRIES || !SERVER_ERROR.test(message))
+        throw new NotCaptured(`the captures were pushed and the comment was not updated: ${message}`);
+      sleep(COMMENT_PAUSE_MS);
+    }
+  }
+}
 function publish(cwd, options) {
   const { binding, dir, branch, forgeUrl, marker } = settingsOf();
   const { repo, pr, sha, issues, keep } = options;
@@ -8136,11 +8172,11 @@ function publish(cwd, options) {
     if (stale) hub.deleteComment(stale.id);
     return "n/a \u2014 no UI change";
   }
+  const existing = commentOf(hub, pr, marker);
   pushEvidence(cwd, { branch, pr, sha, captures, openPulls: hub.openPulls });
   const groups = groupByEnvironment(binding, captures);
   const body = commentBody(marker, { forgeUrl, repo, branch, pr, sha }, groups);
-  const existing = commentOf(hub, pr, marker);
-  const comment = existing ? hub.editComment(existing.id, body) : hub.createComment(pr, body);
+  const comment = writeComment(hub, { pr, marker, body, existing });
   return `published (${countsOf(groups)}) \u2014 ${comment.html_url}`;
 }
 function outcomeOf(cwd, options) {

@@ -4,12 +4,15 @@ import type { Binding } from './orchestrate/types.ts';
 import { loadRepositoryBinding } from './project-binding.ts';
 import { pushEvidence } from './publish-evidence/branch.ts';
 import { commentBody, countsOf, groupByEnvironment } from './publish-evidence/comment.ts';
-import { type GitHub, github } from './publish-evidence/github.ts';
+import { type Comment, type GitHub, github } from './publish-evidence/github.ts';
+import { SERVER_ERROR, sleep } from './retry.ts';
 
 const EXIT_USAGE = 2;
 const USAGE = 'Usage: publish-evidence.mjs --repo <owner/repo> --pr <n> --sha <sha> --issue <id>… [--keep <reason>]';
 const REQUIRED = ['--repo', '--pr', '--sha', '--issue'];
 const OPTIONS = [...REQUIRED, '--keep'];
+const COMMENT_RETRIES = 3;
+const COMMENT_PAUSE_MS = 1000;
 
 type Options = { repo: string; pr: string; sha: string; issues: string[]; keep?: string };
 
@@ -46,6 +49,22 @@ function settingsOf() {
 
 const commentOf = (hub: GitHub, pr: string, marker: string) => hub.comments(pr).find((comment) => comment.body.startsWith(marker));
 
+type CommentWrite = { pr: string; marker: string; body: string; existing: Comment | undefined };
+
+function writeComment(hub: GitHub, { pr, marker, body, existing }: CommentWrite): Comment {
+	for (let attempt = 0; ; attempt += 1) {
+		try {
+			const target = attempt === 0 ? existing : commentOf(hub, pr, marker);
+			return target ? hub.editComment(target.id, body) : hub.createComment(pr, body);
+		} catch (error) {
+			const { message } = error as Error;
+			if (attempt >= COMMENT_RETRIES || !SERVER_ERROR.test(message))
+				throw new NotCaptured(`the captures were pushed and the comment was not updated: ${message}`);
+			sleep(COMMENT_PAUSE_MS);
+		}
+	}
+}
+
 function publish(cwd: string, options: Options): string {
 	const { binding, dir, branch, forgeUrl, marker } = settingsOf();
 	const { repo, pr, sha, issues, keep } = options;
@@ -58,11 +77,11 @@ function publish(cwd: string, options: Options): string {
 		if (stale) hub.deleteComment(stale.id);
 		return 'n/a — no UI change';
 	}
+	const existing = commentOf(hub, pr, marker);
 	pushEvidence(cwd, { branch, pr, sha, captures, openPulls: hub.openPulls });
 	const groups = groupByEnvironment(binding, captures);
 	const body = commentBody(marker, { forgeUrl, repo, branch, pr, sha }, groups);
-	const existing = commentOf(hub, pr, marker);
-	const comment = existing ? hub.editComment(existing.id, body) : hub.createComment(pr, body);
+	const comment = writeComment(hub, { pr, marker, body, existing });
 	return `published (${countsOf(groups)}) — ${comment.html_url}`;
 }
 

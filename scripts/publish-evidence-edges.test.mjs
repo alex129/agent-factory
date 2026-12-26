@@ -146,6 +146,54 @@ describe('the evidence comment', () => {
 		assert.equal(countsOf(groups), '1 backend / 1 storefront / 1 other');
 	});
 
+	test('should place a root capture under the longest environment id its name starts with', () => {
+		const binding = {
+			environments: [
+				{ id: 'web', paths: ['apps/web/'] },
+				{ id: 'web-admin', paths: ['apps/admin/'] },
+			],
+		};
+
+		const groups = groupByEnvironment(binding, ['ui-evidence/EVAL-1/web-admin-01-users.png', 'ui-evidence/EVAL-1/webby-02.png']);
+
+		assert.equal(countsOf(groups), '1 web-admin / 1 other');
+	});
+
+	test('should read the name prefix before the environment that owns the repository root', () => {
+		const binding = {
+			environments: [
+				{ id: 'app', paths: ['.'] },
+				{ id: 'storefront', paths: ['apps/storefront/'] },
+			],
+		};
+
+		const groups = groupByEnvironment(binding, ['ui-evidence/EVAL-1/storefront-01-home.png', 'ui-evidence/EVAL-1/02-cart.png']);
+
+		assert.equal(countsOf(groups), '1 app / 1 storefront');
+		assert.deepEqual(groups[0].captures, ['ui-evidence/EVAL-1/02-cart.png']);
+	});
+
+	test('should keep the environment whose path holds a capture when its name starts with another one', () => {
+		const groups = groupByEnvironment(BINDING, ['apps/api/ui-evidence/EVAL-1/storefront-01-home.png']);
+
+		assert.equal(countsOf(groups), '1 backend');
+	});
+
+	for (const [file, caption] of [
+		['02-order-total', '02. order total'],
+		['step-2-done', 'step 2 done'],
+		['storefront-02-order-total', '02. order total'],
+		['storefront-step-2-done', 'step 2 done'],
+	]) {
+		test(`should caption ${file}.png as ${caption}`, () => {
+			const groups = [{ environment: 'storefront', captures: [`ui-evidence/EVAL-1/${file}.png`] }];
+
+			const body = commentBody('<!-- m -->', LOCATION, groups);
+
+			assert.ok(body.includes(`\n\n${caption}\n\n![${caption}](`), body);
+		});
+	}
+
 	test('should encode each segment of the image url and caption a file with no number by its words', () => {
 		const groups = [{ environment: 'backend', captures: ['ui-evidence/EVAL-1/empty state #2.png'] }];
 
