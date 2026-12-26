@@ -76,6 +76,41 @@ describe('the coverage of a listed test when two environments share a check', ()
 	});
 });
 
+function ownedByOtherRun(command, dirs = {}) {
+	const root = mkdtempSync(join(tmpdir(), 'coverage-'));
+	roots.push(root);
+	execFileSync('git', ['init', '-q'], { cwd: root });
+	write(root, '.gitignore', '.agent-runs/\n');
+	write(root, 'a/x.test.ts', 'export const a = 1;\n');
+	write(root, '.agent-runs/answer_blast.md', '## Tests\n\n- `a/x.test.ts`\n');
+	write(root, '.agent-runs/metrics_none.md', `issue EVAL-1\nverify gate PASS ${worktreeTree(root)} ${command}\n`);
+	const environments = ['a', 'b'].map((id) => ({
+		id,
+		paths: [`${id}/`],
+		checks: id === 'b' ? ['vitest run <file>'] : [],
+		tests: [{ id: 'unit', files: [`${id}/**/*.test.ts`], run_file: 'vitest run <file>', ...(dirs[id] && { dir: dirs[id] }) }],
+	}));
+	return { cwd: root, change: 'none', now: () => new Date(0), binding: { environments, tests: { verification: {} } } };
+}
+
+describe('the coverage of a listed test when only another environment holds a matching check', () => {
+	test('should count it as run when neither environment declares dir', () => {
+		assert.deepEqual(uncoveredTests(ownedByOtherRun('vitest run a/x.test.ts'), 1, false), []);
+	});
+
+	test('should not count it as run when only the check owner declares dir', () => {
+		const run = ownedByOtherRun('vitest run a/x.test.ts', { b: 'b' });
+
+		assert.deepEqual(uncoveredTests(run, 1, false), ['a/x.test.ts']);
+	});
+
+	test('should not count it as run when only the environment of the file declares dir', () => {
+		const run = ownedByOtherRun('vitest run x.test.ts', { a: 'a' });
+
+		assert.deepEqual(uncoveredTests(run, 1, false), ['a/x.test.ts']);
+	});
+});
+
 describe('the coverage of a listed test with dir', () => {
 	test('should count it as run when the recorded path is relative to dir', () => {
 		assert.deepEqual(uncoveredTests(coveredRun('runner src/a.test.js'), 1, false), []);

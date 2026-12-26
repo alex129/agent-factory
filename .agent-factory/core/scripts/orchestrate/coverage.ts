@@ -22,7 +22,7 @@ function isCovered(run: Run, file: string, commands: string[], harnessTestReplac
 	if (env === HARNESS_ENVIRONMENT_ID && harnessTestReplaces && commands.includes(run.binding.tests.verification.harness_test)) return true;
 	return commands.some((command) => {
 		const owner = soleCheckOwner(command, testedUnits(run));
-		if (owner !== undefined && owner.id !== env) return false;
+		if (owner !== undefined && owner.id !== env && (owner.unit.dir ?? unit.dir) !== undefined) return false;
 		const argv = singleSimpleCommand(command);
 		const files = argv && matchTemplate(unit.run_file, argv)?.files;
 		return files?.some((given) => posix.join(unit.dir ?? '', given) === file) === true;
