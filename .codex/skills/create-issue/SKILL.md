@@ -126,7 +126,7 @@ Convention changes: <path>[, <path>]   (only when a task edits a protected path:
 +++
 ```
 
-When a design was approved in `explore`, a technical issue also carries a `## Visual Reference` (standard shape as above), between `## Done when` and `+++ Agent notes`.
+When a design was approved in `explore`, a technical issue also carries a `## Visual Reference` (standard shape as above), between `## Done when` and `+++ Agent notes`; a design's base issue with no `Pantallas:` line left carries none, only its `- Design:` line.
 
 The `Convention changes:` line is the issue's permission for the run to edit those paths (a listed directory covers every path under it): `/task` passes it to the run record and the `block-convention-writes` hook blocks any other change to a conventions doc, a linter config of `ci.lint_config` or a project skill. Write it whenever a plan task edits one of them, and show it in the Issue Readiness summary of `explore`; an issue with no such task has no line.
 

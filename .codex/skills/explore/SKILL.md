@@ -217,7 +217,7 @@ Every item is checked, with evidence in `exploration.md`, before the Gate Before
 - [ ] Every doubt resolved with evidence or by the user, or explicitly accepted as risk
 - [ ] `exploration.md` › Plan written: the proposed groups, and per group its acceptance criteria and tasks; every claim about a command's behaviour proven by running it, and every other mention of a changed, deleted or renamed rule or name in a task or recorded as staying (Step 2)
 - [ ] With a design: `## Shared components` table built from the screens' imports and compared against the screen boards (Gate Before Issue › Design groups); n/a without a design
-- [ ] With a design: `## Design checks` table built (Gate Before Issue › Design groups) with at least one row per `Pantallas:` line, and every row decided; n/a without a design
+- [ ] With a design: `## Design checks` table built (Gate Before Issue › Design groups) with at least one row per `Pantallas:` line and per board a `Design:` line names as reference, and every row decided; n/a without a design
 - [ ] The issue text (scope, acceptance criteria, Agent notes) leaves no decision to implementation
 - [ ] `exploration.md` written, complete, `status: ready`
 
@@ -273,7 +273,7 @@ The issue text (scope, acceptance criteria, Agent notes) leaves no decision to i
   - (f) Surfaces without a board: every Affected Surface of a UI environment whose look changes and has no `Pantallas:` line gets a board or the decision «sigue el patrón de <pantalla existente>».
   - (g) Capturable boards: every `Pantallas:` line is a state of a real screen that a UI-evidence capture can reproduce; a comparison or illustration board stays in the design as reference, outside the `Pantallas:` lines; and a test task of the group names one capture per `Pantallas:` line.
   - Sources in the order of the shared components procedure: capture, then spec, then code; `/explore` writes no specs. A new screen with no code compares with the most similar screen, or records one row for that screen in the `## Design checks` table with the reason in Hallazgo and `n/a` as its Decisión (a valid decision).
-  - Record one row per finding in the `## Design checks` table, and at least one row per `Pantallas:` line: a line with no finding records `sin hallazgos` in Hallazgo, `n/a` in Decisión and its source. Every finding is an Open Item of Gate Before Issue › 1 (no new flow). An unattended run asks nothing: the findings stay open and the gate blocks the issue until a person decides.
+  - Record one row per finding in the `## Design checks` table, at least one row per `Pantallas:` line and, for check (a), at least one per board a `Design:` line names as reference: a line or reference board with no finding records `sin hallazgos` in Hallazgo, `n/a` in Decisión and its source. Every finding is an Open Item of Gate Before Issue › 1 (no new flow). An unattended run asks nothing: the findings stay open and the gate blocks the issue until a person decides.
   - Default: the board wins unless the person decides otherwise; a decision to differ from a board goes to the Design's `Desviaciones decididas:` line.
 
 A small design (few boards, no shared-component change) changes nothing: one group as today.
