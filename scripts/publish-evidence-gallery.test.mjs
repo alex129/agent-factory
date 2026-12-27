@@ -10,6 +10,14 @@ describe('the evidence gallery pages: the heading', () => {
 
 		assert.equal(page.content.split('\n')[0], '# UI evidence — a&lt;b&gt;&amp;&quot;c&quot;');
 	});
+
+	test('should write no environment heading when the folder holds captures of a single environment', () => {
+		const captures = ['ui-evidence/EVAL-1/01-list.png'];
+
+		const [page] = galleryPages({ pr: '7', sha: 'a1b2c3d4' }, [{ environment: 'storefront', captures }]);
+
+		assert.doesNotMatch(page.content, /^#+ storefront$/m);
+	});
 });
 
 describe('the evidence gallery pages: the -mobile suffix', () => {

@@ -274,8 +274,7 @@ describe('publish-evidence: the first publish', () => {
 
 		const [comment, ...others] = ghState(project).comments;
 		assert.deepEqual(others, []);
-		assert.ok(comment.body.startsWith(MARKER), comment.body);
-		assert.ok(comment.body.includes(SHA), comment.body);
+		assert.ok(comment.body.startsWith(`${MARKER}\n\n### UI evidence\n\nCommit ${SHA}\n\n`), comment.body);
 		assert.ok(comment.body.includes(`[Open the gallery (1 captures)](${galleryUrlOf(LIST)})`), comment.body);
 		assert.ok(comment.body.includes(`[Open the gallery (1 captures)](${galleryUrlOf(TOTAL)})`), comment.body);
 		assert.doesNotMatch(comment.body, /!\[|<img/);
