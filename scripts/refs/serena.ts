@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { stringify } from 'yaml';
 import { isNonEmptyString } from '../../hooks/lib/project-root.ts';
-import { oneLine } from './text.ts';
+import { serverCauseIn, serverErrorLine } from './text.ts';
 
 const COMMAND_VARIABLE = 'HARNESS_LSP_COMMAND';
 const DEFAULT_COMMAND = 'uvx';
@@ -18,6 +18,7 @@ const MAX_ANSWER_CHARS = 100_000_000;
 const REQUEST_MARGIN_MS = 1000;
 const HASH_LENGTH = 16;
 const MS_PER_SECOND = 1000;
+const STDERR_TAIL_CHARS = 4000;
 
 export type Answer = { text: string; isError: boolean };
 
@@ -58,29 +59,35 @@ function transportOf(project: Project) {
 	const configured = project.env[COMMAND_VARIABLE];
 	const command = isNonEmptyString(configured) ? configured : DEFAULT_COMMAND;
 	const env = { ...(project.env as Record<string, string>), SERENA_HOME: writeState(project), SERENA_USAGE_REPORTING: 'false' };
-	const transport = new StdioClientTransport({ command, args: serverArguments(project.root), env, cwd: project.root, stderr: 'ignore' });
+	const transport = new StdioClientTransport({ command, args: serverArguments(project.root), env, cwd: project.root, stderr: 'pipe' });
+	let errorTail = '';
+	transport.stderr?.on('data', (chunk) => {
+		errorTail = `${errorTail}${chunk}`.slice(-STDERR_TAIL_CHARS);
+	});
 	const stop = transport.close.bind(transport);
 	let stopping: Promise<void> | undefined;
 	transport.close = () => {
 		stopping ??= stop();
 		return stopping;
 	};
-	return { command, transport };
+	return { command, transport, startupCause: () => serverCauseIn(errorTail) };
 }
 
 export async function openSession(project: Project): Promise<Session> {
-	const { command, transport } = transportOf(project);
+	const { command, transport, startupCause } = transportOf(project);
 	const signal = AbortSignal.timeout(project.timeoutMs);
 	setMaxListeners(0, signal);
 	const options = { signal, timeout: project.timeoutMs + REQUEST_MARGIN_MS };
 	const client = new Client({ name: 'refs', version: '1' });
 	const causeOf = (error: unknown) =>
-		signal.aborted ? `time limit of ${project.timeoutMs / MS_PER_SECOND} s reached` : oneLine((error as Error).message);
+		signal.aborted ? `time limit of ${project.timeoutMs / MS_PER_SECOND} s reached` : serverErrorLine((error as Error).message);
 	try {
 		await client.connect(transport, options);
 	} catch (error) {
+		const cause = causeOf(error);
 		await transport.close();
-		throw new Error(`cannot start ${command}: ${causeOf(error)}`);
+		const written = startupCause();
+		throw new Error(`cannot start ${command}: ${written === undefined ? cause : `${cause}: ${written}`}`);
 	}
 	return {
 		async ask(tool, args) {
@@ -89,8 +96,9 @@ export async function openSession(project: Project): Promise<Session> {
 				throw new Error(causeOf(error));
 			});
 			const text = (result.content as { text?: string }[]).map((part) => part.text ?? '').join('\n');
-			if (result.isError === true && text.includes(NO_LANGUAGE_SERVER)) throw new Error(oneLine(text));
-			return { text, isError: result.isError === true };
+			if (result.isError !== true) return { text, isError: false };
+			if (text.includes(NO_LANGUAGE_SERVER)) throw new Error(serverErrorLine(text));
+			return { text: serverErrorLine(text), isError: true };
 		},
 		close: () => transport.close(),
 	};

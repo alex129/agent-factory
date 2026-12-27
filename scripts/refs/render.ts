@@ -1,9 +1,9 @@
 import { uniqueSorted } from '../context/ctx-text.ts';
-import type { Result } from './ask.ts';
+import type { Result, Unread } from './ask.ts';
 
 const LISTED = 30;
 
-export type Answered = { results: Result[]; notAsked: number };
+export type Answered = { results: Result[]; unread: Unread[]; notAsked: number };
 
 function useLines({ uses }: Result) {
 	const listed = uses.slice(0, LISTED).map(({ path, line }) => `${path}:${line}`);
@@ -18,8 +18,14 @@ function bodyOf(result: Result) {
 	return [`no use found by LSP; the name appears in ${namedIn.length} files: ${namedIn.slice(0, LISTED).join(', ')}`];
 }
 
-export function textOf({ results, notAsked }: Answered) {
+function unreadBlock({ file, symbol, error }: Unread) {
+	const place = symbol === undefined ? file : `${file}#${symbol}`;
+	return `## references ${place}\nerror: ${error}`;
+}
+
+export function textOf({ results, unread, notAsked }: Answered) {
 	const blocks = results.map((result) => [`## references ${result.file}#${result.symbol}`, ...bodyOf(result)].join('\n'));
+	blocks.push(...unread.map(unreadBlock));
 	if (notAsked > 0) blocks.push(`not asked: ${notAsked}`);
 	return blocks.length === 0 ? 'no changed symbol' : blocks.join('\n\n');
 }

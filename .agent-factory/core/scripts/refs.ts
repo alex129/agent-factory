@@ -21,15 +21,15 @@ export type RefsContext = { cwd: string; env: NodeJS.ProcessEnv; stdout: Writer;
 type Call = { root: string; binding: ProjectBinding; languages: string[]; question: Question; context: RefsContext };
 
 async function answeredBy(session: Session, root: string, question: Question, files: ReturnType<typeof changedFiles>): Promise<Answered> {
-	if (question.form === 'symbols') return { results: await referencesOf(session, root, question.targets), notAsked: 0 };
-	const targets = await changedTargets(session, files);
+	if (question.form === 'symbols') return { results: await referencesOf(session, root, question.targets), unread: [], notAsked: 0 };
+	const { targets, unread } = await changedTargets(session, files);
 	const results = await referencesOf(session, root, targets.slice(0, SYMBOL_LIMIT));
-	return { results, notAsked: Math.max(0, targets.length - SYMBOL_LIMIT) };
+	return { results, unread, notAsked: Math.max(0, targets.length - SYMBOL_LIMIT) };
 }
 
 async function answerOf({ root, binding, languages, question, context }: Call): Promise<Answered> {
 	const files = question.form === 'changed' ? changedFiles(root, binding, question.base) : [];
-	if (question.form === 'changed' && files.length === 0) return { results: [], notAsked: 0 };
+	if (question.form === 'changed' && files.length === 0) return { results: [], unread: [], notAsked: 0 };
 	const session = await openSession({ root, languages, env: context.env, timeoutMs: context.timeoutMs ?? TIME_LIMIT_MS });
 	try {
 		return await answeredBy(session, root, question, files);
@@ -49,9 +49,9 @@ async function answerAndRecord(call: Call) {
 		record([], false);
 		throw error;
 	}
-	record(answered.results, true);
 	const text = textOf(answered);
 	context.stdout.write(`${question.json ? JSON.stringify({ text, files: filesOf(answered) }) : text}\n`);
+	record(answered.results, true);
 }
 
 export async function main(argv: string[], context: RefsContext): Promise<number> {

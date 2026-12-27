@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 const SHORT_ANSWER_CHARS = 1_000_000;
 const DEFAULT_ANSWER_CHARS = 150_000;
 const NO_LANGUAGE_SERVER =
-	'Exception: The language server manager is not initialized, indicating a problem during project initialisation.\nNo server binary found\nFor details, please check the logs.';
+	'Exception: The language server manager is not initialized, indicating a problem during project initialisation.\nNo server binary found\nFor details, please check the logs.\nIMPORTANT: Stop, do not attempt workarounds. Inform the user and wait for further instructions before you continue!';
 
 const scenario = JSON.parse(readFileSync(process.env.STUB_LSP_SCENARIO, 'utf8'));
 
@@ -18,6 +18,8 @@ record({
 	reporting: process.env.SERENA_USAGE_REPORTING,
 });
 
+if (scenario.noise) process.stderr.write('log line\n'.repeat(scenario.noise));
+if (scenario.stderr) process.stderr.write(scenario.stderr);
 if (scenario.mode === 'die') process.exit(1);
 if (scenario.mode === 'hang' || scenario.mode === 'mute') setInterval(() => {}, 1000);
 
@@ -26,7 +28,7 @@ const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: 
 const answer = (text, isError = false) => ({ content: [{ type: 'text', text }], isError });
 
 const around = (line) =>
-	`  ...${String(line - 2).padStart(4)}:before\n  >${String(line - 1).padStart(4)}:used();\n  ...${String(line).padStart(4)}:after`;
+	`  ...${String(line - 2).padStart(4)}:${scenario.before ?? 'before'}\n >${String(line - 1).padStart(4)}:used();\n  ...${String(line).padStart(4)}:after`;
 
 function referencesOf(uses) {
 	return Object.fromEntries(
@@ -46,8 +48,9 @@ function findReferences(args) {
 }
 
 const tools = {
-	get_symbols_overview: ({ relative_path }) => {
+	get_symbols_overview: ({ relative_path, depth }) => {
 		if (scenario.errors?.[relative_path]) return answer(scenario.errors[relative_path], true);
+		if (depth !== 0 && scenario.nested?.[relative_path]) return answer(JSON.stringify(scenario.nested[relative_path]));
 		return answer(JSON.stringify(scenario.overview?.[relative_path] ?? {}));
 	},
 	find_symbol: ({ relative_path, name_path_pattern }) => {

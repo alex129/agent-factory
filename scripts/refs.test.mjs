@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parse as parseYaml } from 'yaml';
 import { classSymbol, createLspStub, functionSymbol, namespaceSymbol } from './fixture-run/lsp-stub.mjs';
 import { git, OTHER, project, RECORD, read, REPO, REPO_LINES, USE, write } from './fixture-run/lsp-project.mjs';
-import { captureStream, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import { captureStream, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 import { main } from './refs.ts';
 
 after(disposeFixtureProjects);
@@ -302,6 +302,76 @@ describe('refs --changed <base>', () => {
 		assert.deepEqual(headingsOf(result.stdout), [`${REPO}#Repo/save`, `${REPO}#Repo/find`]);
 	});
 
+	test('should ask for the method of a Java class when the overview nests the members by default', async () => {
+		const file = 'apps/api/src/orders/Repo.java';
+		const lines = ['class Repo {', '\tint save() {', '\t\treturn 1;', '\t}', '}'];
+		const root = project({ lsp: { languages: ['java'] }, files: { [file]: `${lines.join('\n')}\n` } });
+		write(root, file, `${lines.with(2, '\t\treturn 10;').join('\n')}\n`);
+		const stub = createLspStub({
+			nested: { [file]: { Class: [{ Repo: { Method: ['save'] } }] } },
+			overview: { [file]: { Class: ['Repo'] } },
+			symbols: { [`${file}#Repo`]: [classSymbol('Repo', [1, 5], [['save', [2, 4]]])] },
+		});
+
+		const result = await changed(root, stub);
+
+		assert.deepEqual(headingsOf(result.stdout), [`${file}#Repo/save`]);
+	});
+
+	test('should ask for both methods when one hunk reaches from one into the other', async () => {
+		const root = project();
+		const lines = REPO_LINES.toSpliced(2, 5, '\t\treturn 10;', '\t} // end', '\t// gap', '\tfind() { // again', '\t\treturn 20;');
+		write(root, REPO, `${lines.join('\n')}\n`);
+
+		const result = await changed(root, createLspStub(REPO_SYMBOLS));
+
+		assert.deepEqual(headingsOf(result.stdout), [`${REPO}#Repo/save`, `${REPO}#Repo`, `${REPO}#Repo/find`]);
+	});
+
+	test('should not read an added line that looks like a hunk header as a hunk', async () => {
+		const root = project();
+		change(root, 14, '@@ -1 +12 @@');
+
+		const result = await changed(root, createLspStub(REPO_SYMBOLS));
+
+		assert.deepEqual(headingsOf(result.stdout), []);
+	});
+
+	test('should leave out a file marked generated with no value', async () => {
+		const generated = 'apps/api/src/orders/generated.ts';
+		const root = project({ files: { '.gitattributes': `${generated} linguist-generated\n` } });
+		write(root, generated, 'export const built = 1;\n');
+		const stub = createLspStub();
+
+		await changed(root, stub);
+
+		assert.deepEqual(stub.calls('get_symbols_overview'), []);
+	});
+
+	test('should print the error of a file the server fails to read and ask for the others', async () => {
+		const broken = 'apps/api/src/orders/broken.ts';
+		const root = project();
+		write(root, broken, 'export const built = 1;\n');
+		change(root, 12, '\treturn 30;');
+		const stub = createLspStub({ ...REPO_SYMBOLS, errors: { [broken]: 'TimeoutError: tool timed out\nafter 30 s' } });
+
+		const result = await refs(root, stub, ['--changed', 'HEAD', '--json']);
+
+		assert.equal(result.code, 0, result.stderr);
+		const { text } = JSON.parse(result.stdout);
+		assert.match(text, /^## references apps\/api\/src\/orders\/broken\.ts\nerror: TimeoutError: tool timed out after 30 s$/m);
+		assert.match(text, /^## references apps\/api\/src\/orders\/repo\.ts#free$/m);
+	});
+
+	test('should print the error instead of no changed symbol when the only changed file cannot be read', async () => {
+		const root = project();
+		change(root, 12, '\treturn 30;');
+
+		const result = await changed(root, createLspStub({ errors: { [REPO]: 'RuntimeError: server crashed' } }));
+
+		assert.equal(result.stdout, `## references ${REPO}\nerror: RuntimeError: server crashed\n`);
+	});
+
 	test('should ask for every symbol of an untracked file', async () => {
 		const fresh = 'apps/api/src/orders/fresh.ts';
 		const root = project();
@@ -350,7 +420,8 @@ describe('refs --changed <base>', () => {
 		const root = project();
 		write(root, 'notes/total.md', 'total\n');
 		change(root, 12, '\treturn 30;');
-		const stub = createLspStub({ ...REPO_SYMBOLS, errors: { 'notes/total.md': 'ValueError: unsupported language' } });
+		const unsupported = "ValueError: Cannot extract symbols from file notes/total.md. Active language servers: ['typescript']";
+		const stub = createLspStub({ ...REPO_SYMBOLS, errors: { 'notes/total.md': unsupported } });
 
 		const result = await changed(root, stub);
 
@@ -409,6 +480,77 @@ describe('refs and the language server', () => {
 			await assertStopped(stub.starts()[0].pid);
 		});
 	}
+
+	test('should name the last line the server wrote when it exits before it answers', async () => {
+		const stderr = 'warning: deprecated variable\nhint: Packages were unavailable because the network was disabled.\n\n';
+
+		const result = await refs(project(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+		assert.match(oneLineCause(result), /: hint: Packages were unavailable because the network was disabled\.$/);
+	});
+
+	test('should name the raised error when the server logs after it and exits', async () => {
+		const stderr = `Traceback (most recent call last):\n  File "ls_config.py"\nValueError: Unknown language server key: 'foo'\nINFO  2026-01-01 serena.agent:on_shutdown - shutting down ...\n`;
+
+		const result = await refs(project(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+		const cause = oneLineCause(result);
+		assert.match(cause, /Unknown language server key: 'foo'/);
+		assert.doesNotMatch(cause, /Traceback/);
+	});
+
+	test('should leave the instruction of the server out of the cause when it exits at startup', async () => {
+		const stderr = 'Exception: gopls is not installed IMPORTANT: Stop, do not attempt workarounds.\n';
+
+		const result = await refs(project(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+		const cause = oneLineCause(result);
+		assert.match(cause, /gopls is not installed$/);
+		assert.doesNotMatch(cause, /IMPORTANT|workarounds/);
+	});
+
+	test('should leave the instruction of the server out of the cause of a failed call', async () => {
+		const result = await refs(project(), createLspStub({ mode: 'no-language-server' }), [`${REPO}#free`]);
+
+		const cause = oneLineCause(result);
+		assert.match(cause, /No server binary found/);
+		assert.doesNotMatch(cause, /IMPORTANT|workarounds/);
+	});
+
+	test('should leave the instruction of the server out of the error of one symbol', async () => {
+		const error = 'ValueError: No symbol found\nIMPORTANT: Stop, do not attempt workarounds.';
+
+		const result = await refs(project(), createLspStub({ errors: { [`${REPO}#free`]: error } }), [`${REPO}#free`]);
+
+		assert.deepEqual(sectionOf(result.stdout, REPO, 'free'), ['error: ValueError: No symbol found']);
+	});
+
+	test('should answer while the server writes much to its error output', async () => {
+		const stub = createLspStub({ noise: 100_000, references: { [`${REPO}#free`]: { [USE]: [1] } } });
+
+		const result = await refs(project(), stub, [`${REPO}#free`], { timeoutMs: 20_000 });
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, REPO, 'free'), [`${USE}:1`]);
+	});
+
+	for (const index of [1, 10]) {
+		test(`should search an overload with index ${index} by the name alone`, async () => {
+			const root = project({ files: { [OTHER]: 'free();\n' } });
+
+			const result = await refs(root, createLspStub(), [`${REPO}#free[${index}]`]);
+
+			assert.deepEqual(sectionOf(result.stdout, REPO, `free[${index}]`), [`no use found by LSP; the name appears in 1 files: ${OTHER}`]);
+		});
+	}
+
+	test('should take the line of the marked use when a context line before it holds a marker', async () => {
+		const stub = createLspStub({ before: 'if (a > 5: b)', references: { [`${REPO}#free`]: { [USE]: [7] } } });
+
+		const result = await refs(project(), stub, [`${REPO}#free`]);
+
+		assert.deepEqual(sectionOf(result.stdout, REPO, 'free'), [`${USE}:7`]);
+	});
 
 	for (const [name, mode] of [
 		['never connects', 'mute'],
@@ -516,6 +658,41 @@ describe('the record of each call', () => {
 				{ form: 'changed', symbols: 0, ok: false },
 			],
 		);
+	});
+
+	test('should print the answer even when the record cannot be written', async () => {
+		const root = project();
+		mkdirSync(join(root, RECORD));
+		const stub = createLspStub({ references: { [`${REPO}#free`]: { [USE]: [1] } } });
+
+		const result = await refs(root, stub, [`${REPO}#free`]);
+
+		assert.deepEqual(sectionOf(result.stdout, REPO, 'free'), [`${USE}:1`]);
+	});
+
+	test('should search the importing files once for all the symbols of one file', () => {
+		const root = project();
+		const shim = createTempDir('af-git-shim');
+		const log = join(shim, 'git.log');
+		const git = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+		writeFileSync(join(shim, 'git'), `#!/bin/sh\necho "$@" >> '${log}'\nexec '${git}' "$@"\n`, { mode: 0o755 });
+		const uses = { [USE]: [1] };
+		const stub = createLspStub({ references: { [`${REPO}#free`]: uses, [`${REPO}#Repo`]: uses, [`${REPO}#Repo/save`]: uses } });
+		const grepsFor = (...symbols) => {
+			writeFileSync(log, '');
+			const env = { ...process.env, ...stub.env, PATH: `${shim}:${process.env.PATH}` };
+			const args = symbols.map((symbol) => `${REPO}#${symbol}`);
+			const result = spawnSync(process.execPath, [join(PACKAGE_DIR, 'scripts', 'refs.ts'), ...args], { cwd: root, env, encoding: 'utf8' });
+			assert.equal(result.status, 0, result.stderr);
+			return readFileSync(log, 'utf8')
+				.split('\n')
+				.filter((line) => line.split(' ').includes('grep')).length;
+		};
+
+		const one = grepsFor('free');
+
+		assert.ok(one > 0);
+		assert.equal(grepsFor('free', 'Repo', 'Repo/save'), one);
 	});
 
 	test('should record nothing when the project has no run folder', async () => {

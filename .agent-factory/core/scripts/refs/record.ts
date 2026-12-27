@@ -9,10 +9,12 @@ import type { Result } from './ask.ts';
 type Call = { form: RefsRecord['form']; results: Result[]; ms: number; ok: boolean };
 
 function newFilesOf(root: string, results: Result[]) {
-	const found = results.flatMap(({ file, uses }) => {
-		if (uses.length === 0) return [];
+	const used = results.filter(({ uses }) => uses.length > 0);
+	const declaring = [...new Set(used.map(({ file }) => file))];
+	const found = declaring.flatMap((file) => {
 		const known = new Set([file, ...importingFiles(root, file)]);
-		return uses.map((use) => use.path).filter((path) => !known.has(path));
+		const paths = used.filter((result) => result.file === file).flatMap(({ uses }) => uses.map((use) => use.path));
+		return paths.filter((path) => !known.has(path));
 	});
 	return new Set(found).size;
 }

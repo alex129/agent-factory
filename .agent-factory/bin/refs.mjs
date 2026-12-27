@@ -15784,12 +15784,10 @@ function touchedSymbols(found, lines) {
   return [...new Set(asked.map((line) => symbolAt(found, line)).filter((name) => name !== void 0))];
 }
 
-// scripts/refs/text.ts
-var oneLine = (text) => text.trim().replace(/\s*[\r\n]+\s*/g, " ");
-
 // scripts/refs/ask.ts
 var SYMBOL_LIMIT = 50;
 var FIND_DEPTH = 3;
+var UNDECLARED_LANGUAGE = "Cannot extract symbols from file";
 var REFERENCE_LINE = /^\s*>\s*(\d+):/m;
 var OVERLOAD_INDEX = /\[\d+\]$/;
 function referenceLines(node2) {
@@ -15812,7 +15810,7 @@ function filesNaming(root, { file, symbol }) {
   return files.filter((candidate) => candidate !== file);
 }
 function resultOf(root, target, answer) {
-  if (answer.isError) return { ...target, uses: [], error: oneLine(answer.text) };
+  if (answer.isError) return { ...target, uses: [], error: answer.text };
   const uses = usesOf(answer.text);
   return uses.length > 0 ? { ...target, uses } : { ...target, uses, namedIn: filesNaming(root, target) };
 }
@@ -15825,26 +15823,35 @@ async function referencesOf(session, root, targets) {
   return results;
 }
 async function foundSymbols(session, file) {
-  const overview = await session.ask("get_symbols_overview", { relative_path: file });
-  if (overview.isError) return [];
-  const names = [...new Set(Object.values(JSON.parse(overview.text)).flat())];
   const found = [];
+  const unread = [];
+  const overview = await session.ask("get_symbols_overview", { relative_path: file, depth: 0 });
+  if (overview.isError) {
+    if (!overview.text.includes(UNDECLARED_LANGUAGE)) unread.push({ file, error: overview.text });
+    return { found, unread };
+  }
+  const names = [...new Set(Object.values(JSON.parse(overview.text)).flat())];
   for (const name of names) {
     const answer = await session.ask("find_symbol", { name_path_pattern: name, relative_path: file, depth: FIND_DEPTH });
-    if (answer.isError) continue;
+    if (answer.isError) {
+      unread.push({ file, symbol: name, error: answer.text });
+      continue;
+    }
     const matches = JSON.parse(answer.text);
     found.push(...matches.filter((symbol) => symbol.name_path.replace(OVERLOAD_INDEX, "") === name));
   }
-  return found;
+  return { found, unread };
 }
 async function changedTargets(session, files) {
   const targets = [];
+  const unread = [];
   for (const { file, lines } of files) {
     if (lines !== "all" && lines.length === 0) continue;
-    const found = await foundSymbols(session, file);
-    targets.push(...touchedSymbols(found, lines).map((symbol) => ({ file, symbol })));
+    const symbols = await foundSymbols(session, file);
+    targets.push(...touchedSymbols(symbols.found, lines).map((symbol) => ({ file, symbol })));
+    unread.push(...symbols.unread);
   }
-  return targets;
+  return { targets, unread };
 }
 
 // scripts/refs/changed.ts
@@ -16079,10 +16086,12 @@ var REFS_LOG_NAME = "refs.jsonl";
 
 // scripts/refs/record.ts
 function newFilesOf(root, results) {
-  const found = results.flatMap(({ file, uses }) => {
-    if (uses.length === 0) return [];
+  const used = results.filter(({ uses }) => uses.length > 0);
+  const declaring = [...new Set(used.map(({ file }) => file))];
+  const found = declaring.flatMap((file) => {
     const known = /* @__PURE__ */ new Set([file, ...importingFiles(root, file)]);
-    return uses.map((use) => use.path).filter((path6) => !known.has(path6));
+    const paths = used.filter((result) => result.file === file).flatMap(({ uses }) => uses.map((use) => use.path));
+    return paths.filter((path6) => !known.has(path6));
   });
   return new Set(found).size;
 }
@@ -16115,8 +16124,14 @@ function bodyOf(result) {
   if (namedIn.length === 0) return ["no use found by LSP or by name"];
   return [`no use found by LSP; the name appears in ${namedIn.length} files: ${namedIn.slice(0, LISTED).join(", ")}`];
 }
-function textOf({ results, notAsked }) {
+function unreadBlock({ file, symbol, error: error2 }) {
+  const place = symbol === void 0 ? file : `${file}#${symbol}`;
+  return `## references ${place}
+error: ${error2}`;
+}
+function textOf({ results, unread, notAsked }) {
   const blocks = results.map((result) => [`## references ${result.file}#${result.symbol}`, ...bodyOf(result)].join("\n"));
+  blocks.push(...unread.map(unreadBlock));
   if (notAsked > 0) blocks.push(`not asked: ${notAsked}`);
   return blocks.length === 0 ? "no changed symbol" : blocks.join("\n\n");
 }
@@ -26147,6 +26162,19 @@ var StdioClientTransport = class {
 
 // scripts/refs/serena.ts
 var import_yaml12 = __toESM(require_dist(), 1);
+
+// scripts/refs/text.ts
+var AGENT_INSTRUCTION = "IMPORTANT:";
+var LOG_LINE = /^(DEBUG|INFO|WARNING)\s/;
+var RAISED_ERROR = /(Error|Exception): /;
+var oneLine = (text) => text.trim().replace(/\s*[\r\n]+\s*/g, " ");
+var serverErrorLine = (text) => oneLine(text.split(AGENT_INSTRUCTION)[0]);
+function serverCauseIn(stderr) {
+  const lines = stderr.split("\n").map(serverErrorLine).filter((line) => line !== "" && !LOG_LINE.test(line));
+  return lines.findLast((line) => RAISED_ERROR.test(line)) ?? lines.at(-1);
+}
+
+// scripts/refs/serena.ts
 var COMMAND_VARIABLE = "HARNESS_LSP_COMMAND";
 var DEFAULT_COMMAND = "uvx";
 var SERENA_PACKAGE = "serena-agent==2.1.0";
@@ -26156,6 +26184,7 @@ var MAX_ANSWER_CHARS = 1e8;
 var REQUEST_MARGIN_MS = 1e3;
 var HASH_LENGTH = 16;
 var MS_PER_SECOND = 1e3;
+var STDERR_TAIL_CHARS = 4e3;
 function writeState({ root, languages, env }) {
   const hash = createHash("sha256").update(root).digest("hex").slice(0, HASH_LENGTH);
   const home = join2(env.HOME || homedir(), ".cache", "agent-factory", "lsp", hash);
@@ -26187,27 +26216,33 @@ function transportOf(project) {
   const configured = project.env[COMMAND_VARIABLE];
   const command = isNonEmptyString(configured) ? configured : DEFAULT_COMMAND;
   const env = { ...project.env, SERENA_HOME: writeState(project), SERENA_USAGE_REPORTING: "false" };
-  const transport = new StdioClientTransport({ command, args: serverArguments(project.root), env, cwd: project.root, stderr: "ignore" });
+  const transport = new StdioClientTransport({ command, args: serverArguments(project.root), env, cwd: project.root, stderr: "pipe" });
+  let errorTail = "";
+  transport.stderr?.on("data", (chunk) => {
+    errorTail = `${errorTail}${chunk}`.slice(-STDERR_TAIL_CHARS);
+  });
   const stop = transport.close.bind(transport);
   let stopping;
   transport.close = () => {
     stopping ??= stop();
     return stopping;
   };
-  return { command, transport };
+  return { command, transport, startupCause: () => serverCauseIn(errorTail) };
 }
 async function openSession(project) {
-  const { command, transport } = transportOf(project);
+  const { command, transport, startupCause } = transportOf(project);
   const signal = AbortSignal.timeout(project.timeoutMs);
   setMaxListeners(0, signal);
   const options = { signal, timeout: project.timeoutMs + REQUEST_MARGIN_MS };
   const client = new Client({ name: "refs", version: "1" });
-  const causeOf = (error2) => signal.aborted ? `time limit of ${project.timeoutMs / MS_PER_SECOND} s reached` : oneLine(error2.message);
+  const causeOf = (error2) => signal.aborted ? `time limit of ${project.timeoutMs / MS_PER_SECOND} s reached` : serverErrorLine(error2.message);
   try {
     await client.connect(transport, options);
   } catch (error2) {
+    const cause = causeOf(error2);
     await transport.close();
-    throw new Error(`cannot start ${command}: ${causeOf(error2)}`);
+    const written = startupCause();
+    throw new Error(`cannot start ${command}: ${written === void 0 ? cause : `${cause}: ${written}`}`);
   }
   return {
     async ask(tool, args) {
@@ -26216,8 +26251,9 @@ async function openSession(project) {
         throw new Error(causeOf(error2));
       });
       const text = result.content.map((part) => part.text ?? "").join("\n");
-      if (result.isError === true && text.includes(NO_LANGUAGE_SERVER)) throw new Error(oneLine(text));
-      return { text, isError: result.isError === true };
+      if (result.isError !== true) return { text, isError: false };
+      if (text.includes(NO_LANGUAGE_SERVER)) throw new Error(serverErrorLine(text));
+      return { text: serverErrorLine(text), isError: true };
     },
     close: () => transport.close()
   };
@@ -26229,14 +26265,14 @@ var EXIT_ERROR = 1;
 var EXIT_USAGE = 2;
 var TIME_LIMIT_MS = 9e4;
 async function answeredBy(session, root, question, files) {
-  if (question.form === "symbols") return { results: await referencesOf(session, root, question.targets), notAsked: 0 };
-  const targets = await changedTargets(session, files);
+  if (question.form === "symbols") return { results: await referencesOf(session, root, question.targets), unread: [], notAsked: 0 };
+  const { targets, unread } = await changedTargets(session, files);
   const results = await referencesOf(session, root, targets.slice(0, SYMBOL_LIMIT));
-  return { results, notAsked: Math.max(0, targets.length - SYMBOL_LIMIT) };
+  return { results, unread, notAsked: Math.max(0, targets.length - SYMBOL_LIMIT) };
 }
 async function answerOf({ root, binding, languages, question, context }) {
   const files = question.form === "changed" ? changedFiles(root, binding, question.base) : [];
-  if (question.form === "changed" && files.length === 0) return { results: [], notAsked: 0 };
+  if (question.form === "changed" && files.length === 0) return { results: [], unread: [], notAsked: 0 };
   const session = await openSession({ root, languages, env: context.env, timeoutMs: context.timeoutMs ?? TIME_LIMIT_MS });
   try {
     return await answeredBy(session, root, question, files);
@@ -26255,10 +26291,10 @@ async function answerAndRecord(call) {
     record2([], false);
     throw error2;
   }
-  record2(answered.results, true);
   const text = textOf(answered);
   context.stdout.write(`${question.json ? JSON.stringify({ text, files: filesOf(answered) }) : text}
 `);
+  record2(answered.results, true);
 }
 async function main(argv, context) {
   try {

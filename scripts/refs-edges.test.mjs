@@ -52,7 +52,7 @@ describe('the symbols of a changed file', () => {
 		assert.deepEqual(asked, ['Outer/Inner/Repo']);
 	});
 
-	test('should skip a name the server cannot resolve and ask for the others', async () => {
+	test('should print the error of a name the server cannot resolve and ask for the others', async () => {
 		const root = project();
 		changeLine(root, 12, '\treturn 30;');
 
@@ -62,7 +62,7 @@ describe('the symbols of a changed file', () => {
 			symbols: { [`${REPO}#free`]: [functionSymbol('free', [11, 13])] },
 		});
 
-		assert.deepEqual(asked, ['free']);
+		assert.deepEqual(asked, ['free', 'Repo']);
 	});
 
 	test('should leave out a symbol with no location when a file is changed in full', async () => {

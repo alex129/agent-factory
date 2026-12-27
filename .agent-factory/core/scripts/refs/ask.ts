@@ -4,14 +4,16 @@ import type { ChangedFile } from './changed.ts';
 import type { Target } from './options.ts';
 import type { Answer, Session } from './serena.ts';
 import { type FoundSymbol, touchedSymbols } from './symbols.ts';
-import { oneLine } from './text.ts';
 
 export const SYMBOL_LIMIT = 50;
 const FIND_DEPTH = 3;
+const UNDECLARED_LANGUAGE = 'Cannot extract symbols from file';
 
 export type Use = { path: string; line: number };
 
 export type Result = Target & { uses: Use[]; namedIn?: string[]; error?: string };
+
+export type Unread = { file: string; symbol?: string; error: string };
 
 const REFERENCE_LINE = /^\s*>\s*(\d+):/m;
 const OVERLOAD_INDEX = /\[\d+\]$/;
@@ -39,7 +41,7 @@ function filesNaming(root: string, { file, symbol }: Target) {
 }
 
 function resultOf(root: string, target: Target, answer: Answer): Result {
-	if (answer.isError) return { ...target, uses: [], error: oneLine(answer.text) };
+	if (answer.isError) return { ...target, uses: [], error: answer.text };
 	const uses = usesOf(answer.text);
 	return uses.length > 0 ? { ...target, uses } : { ...target, uses, namedIn: filesNaming(root, target) };
 }
@@ -54,25 +56,34 @@ export async function referencesOf(session: Session, root: string, targets: Targ
 }
 
 async function foundSymbols(session: Session, file: string) {
-	const overview = await session.ask('get_symbols_overview', { relative_path: file });
-	if (overview.isError) return [];
-	const names = [...new Set(Object.values(JSON.parse(overview.text) as Record<string, string[]>).flat())];
 	const found: FoundSymbol[] = [];
+	const unread: Unread[] = [];
+	const overview = await session.ask('get_symbols_overview', { relative_path: file, depth: 0 });
+	if (overview.isError) {
+		if (!overview.text.includes(UNDECLARED_LANGUAGE)) unread.push({ file, error: overview.text });
+		return { found, unread };
+	}
+	const names = [...new Set(Object.values(JSON.parse(overview.text) as Record<string, string[]>).flat())];
 	for (const name of names) {
 		const answer = await session.ask('find_symbol', { name_path_pattern: name, relative_path: file, depth: FIND_DEPTH });
-		if (answer.isError) continue;
+		if (answer.isError) {
+			unread.push({ file, symbol: name, error: answer.text });
+			continue;
+		}
 		const matches = JSON.parse(answer.text) as FoundSymbol[];
 		found.push(...matches.filter((symbol) => symbol.name_path.replace(OVERLOAD_INDEX, '') === name));
 	}
-	return found;
+	return { found, unread };
 }
 
 export async function changedTargets(session: Session, files: ChangedFile[]) {
 	const targets: Target[] = [];
+	const unread: Unread[] = [];
 	for (const { file, lines } of files) {
 		if (lines !== 'all' && lines.length === 0) continue;
-		const found = await foundSymbols(session, file);
-		targets.push(...touchedSymbols(found, lines).map((symbol) => ({ file, symbol })));
+		const symbols = await foundSymbols(session, file);
+		targets.push(...touchedSymbols(symbols.found, lines).map((symbol) => ({ file, symbol })));
+		unread.push(...symbols.unread);
 	}
-	return targets;
+	return { targets, unread };
 }
