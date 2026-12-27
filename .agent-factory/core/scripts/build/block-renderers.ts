@@ -6,6 +6,7 @@ import {
 	renderEnvironmentPathsBlock,
 	renderExploreEnvironmentsBlock,
 	renderTestCommandsBlock,
+	renderUiEnvironmentsBlock,
 } from './environment-blocks.ts';
 import { renderEnvironmentChecksBlock, renderTestKindsBlock } from './test-blocks.ts';
 
@@ -20,5 +21,6 @@ export const PROJECT_BLOCK_RENDERERS: Record<string, (binding: ProjectBinding) =
 	'report-doubt-template': bindingTextBlock('reports.templates.doubt'),
 	'explore-environments': renderExploreEnvironmentsBlock,
 	'environment-paths': renderEnvironmentPathsBlock,
+	'ui-environments': renderUiEnvironmentsBlock,
 	'ci-local-hook-coverage': bindingTextBlock('ci.templates.local_hook_coverage'),
 };

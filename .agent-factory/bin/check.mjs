@@ -8199,6 +8199,10 @@ function renderEnvironmentConfigBlock(binding) {
   const rows = environmentsWithHarness(binding).map(environmentConfigRow);
   return [...ENVIRONMENT_CONFIG_HEADER, ...rows].join("\n");
 }
+function renderUiEnvironmentsBlock(binding) {
+  const ids = binding.environments.filter((environment) => environment.ui?.source !== void 0).map((environment) => environment.id);
+  return ids.length === 0 ? "None in this project." : codeList(ids);
+}
 function bindingTextBlock(dottedKey) {
   return (binding) => resolveProjectKey(binding, dottedKey).replace(/\s+$/, "");
 }
@@ -8278,6 +8282,7 @@ var PROJECT_BLOCK_RENDERERS = {
   "report-doubt-template": bindingTextBlock("reports.templates.doubt"),
   "explore-environments": renderExploreEnvironmentsBlock,
   "environment-paths": renderEnvironmentPathsBlock,
+  "ui-environments": renderUiEnvironmentsBlock,
   "ci-local-hook-coverage": bindingTextBlock("ci.templates.local_hook_coverage")
 };
 

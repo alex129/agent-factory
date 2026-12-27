@@ -29,7 +29,10 @@ From the {{project:tracker.name}} task: (1) its labels name an environment id, o
 
 {{project-block:environment-config}}
 
-Never cite an index doc (one that only points elsewhere) that Harness Docs does not list. Skills are generated into `{{skills-dir}}/` (`.agent-factory/core/README.md` › Source vs generated). A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
+UI environments (binding `ui.source`, any id):
+{{project-block:ui-environments}}
+
+Never cite an index doc that Harness Docs does not list. Skills are generated into `{{skills-dir}}/`. A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
 
 {{project-slot:orchestrator}}
 

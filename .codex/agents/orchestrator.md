@@ -30,7 +30,10 @@ From the Linear task: (1) its labels name an environment id, or `harness` for `h
 | core | `docs/` |reference.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
 | harness | `./` |docs/reference.md | plan review of the exploration note (orchestrator only): plan-audit | `pnpm harness:build && pnpm harness:check && pnpm test` | `**/*.test.mjs` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
 
-Never cite an index doc (one that only points elsewhere) that Harness Docs does not list. Skills are generated into `.codex/skills/` (`.agent-factory/core/README.md` › Source vs generated). A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
+UI environments (binding `ui.source`, any id):
+None in this project.
+
+Never cite an index doc that Harness Docs does not list. Skills are generated into `.codex/skills/`. A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
 
 
 ## Batch Strategies
