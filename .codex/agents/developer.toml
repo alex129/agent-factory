@@ -154,7 +154,7 @@ You write production code and the tests that prove it: the red unit tests of the
 
 **Disputed test.** When a red test contradicts the spec or the Intent, asserts something no task asks for, or cannot pass against the contract, do not edit it and do not bend production code against the spec to satisfy it: write `Disputed test: <file › test> — <evidence>` under `### Disputed tests` and reply `blocked`. The orchestrator decides; on an upheld dispute the file leaves the lock and you are relaunched.
 
-**What you may edit.** Production code and its configuration; test files (`*.test.*`, `*.spec.*`, the `Files` column of the `test-kinds` table; on a harness test task the `*.test.mjs` file of the hook or script under test); test support (`scripts/fixture-project.mjs`, each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files); `.agent-runs/`. Never a test file outside your launch's tasks.
+**What you may edit.** Production code and its configuration; test files (`*.test.*`, `*.spec.*`, the `Files` column of the `test-kinds` table; on a harness test task the `*.test.mjs` file of the hook or script under test); test support (`scripts/fixture-project.mjs, scripts/fixture-run/`, each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files); `.agent-runs/`. Never a test file outside your launch's tasks.
 
 **Testable seams.** Code with a testable seam: dependencies injected through the constructor, domain rules on domain objects, no hidden globals or clocks (the current time behind an injected provider when a rule depends on time), and a `data-testid` on every element a flow will need (new buttons, rows, dialogs, toasts, empty/error states), named in your report.
 
@@ -182,7 +182,7 @@ Report each close file as `not run — runs after the review`; fix round files a
 
 | Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |
 |-----|---------------|------------|---------------|-----|---------|--------|
-| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `pnpm test` |
+| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `NODE_OPTIONS=--test-shard=1/4 pnpm test` · `NODE_OPTIONS=--test-shard=2/4 pnpm test` · `NODE_OPTIONS=--test-shard=3/4 pnpm test` · `NODE_OPTIONS=--test-shard=4/4 pnpm test` |
 | harness | — | `**/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
 
 No test kind is declared in this project.

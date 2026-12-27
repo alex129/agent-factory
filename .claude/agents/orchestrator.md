@@ -43,7 +43,7 @@ From the Linear task: (1) its labels name an environment id, or `harness` for `h
 
 | Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Unit files | Paths | Domain design (paths → skills) | Security lens |
 |-----|-------------|-------------|--------------|--------------|------------|-------|--------------|---------------|
-| core | `docs/` |reference.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
+| core | `docs/` |reference.md, ../CONTRIBUTING.md |  | `NODE_OPTIONS=--test-shard=4/4 pnpm test` | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
 | harness | `./` |docs/reference.md | plan review of the exploration note (orchestrator only): plan-audit | `pnpm harness:build && pnpm harness:check && pnpm test` | `**/*.test.mjs` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
 
 UI environments (binding `ui.source`):

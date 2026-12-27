@@ -33,7 +33,7 @@ Run the commands of every environment you were given, and only those. Independen
 
 | Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |
 |-----|---------------|------------|---------------|-----|---------|--------|
-| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `pnpm test` |
+| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `NODE_OPTIONS=--test-shard=1/4 pnpm test` · `NODE_OPTIONS=--test-shard=2/4 pnpm test` · `NODE_OPTIONS=--test-shard=3/4 pnpm test` · `NODE_OPTIONS=--test-shard=4/4 pnpm test` |
 | harness | — | `**/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
 
 - **Checks of a test kind**: when the block created or modified files of a kind of the `test-kinds` table (its `Files` column), run the kind's `Checks` once, with `<files>` the block's created or modified files of that kind, as repo-relative paths, committed or not. They are static and need no container; a check that reads UI captures reads those the evidence run left.
