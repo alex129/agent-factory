@@ -3,7 +3,7 @@ import { bucketTotal } from './run-metrics/buckets.ts';
 import { PHASES } from './run-metrics/events.ts';
 import { EMPTY_CELL, MINUTE_MS, roundToOneDecimal } from './run-metrics/format.ts';
 import { costCell, renderTokensTable } from './run-metrics/tokens-table.ts';
-import type { Round, RunCosts, RunMetricsBlock, Span, TokenSummary } from './run-metrics/types.ts';
+import type { LspTotals, Round, RunCosts, RunMetricsBlock, Span, TokenSummary } from './run-metrics/types.ts';
 
 const SECTION_HEADING = '## Métricas';
 const BLOCK_SEPARATOR = '\n\n';
@@ -101,8 +101,13 @@ function verdictLine(block: RunMetricsBlock) {
 	return block.verdict === null ? `- Veredicto: ${absentValue(block.nullReasons.verdict)}` : `- Veredicto: ${block.verdict}`;
 }
 
+function lspLine({ calls, failed, symbols, references, newFiles, empty, ms }: LspTotals) {
+	return `- LSP: llamadas=${calls}, fallidas=${failed}, símbolos=${symbols}, referencias=${references}, ficheros nuevos=${newFiles}, respuestas vacías=${empty}, tiempo=${ms} ms`;
+}
+
 function bulletLines(block: RunMetricsBlock) {
-	return [harnessVersionLine(block), countersLine(block), diffLine(block), verdictLine(block)].join('\n');
+	const lsp = block.lsp === undefined ? [] : [lspLine(block.lsp)];
+	return [harnessVersionLine(block), countersLine(block), diffLine(block), verdictLine(block), ...lsp].join('\n');
 }
 
 function roleModelParts(tokens: TokenSummary, costs: RunCosts | null) {

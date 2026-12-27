@@ -7658,6 +7658,7 @@ var BINDING_SCHEMA = shape({
       covers: optional(STRING)
     })
   ),
+  lsp: optional(strictShape({ languages: { type: "list", of: { type: "string", nonEmpty: true }, nonEmpty: true } })),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },

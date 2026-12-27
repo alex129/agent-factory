@@ -55,6 +55,7 @@ export type ProjectBinding = {
 	design?: { conventions?: string };
 	permissions?: { deny?: string[] };
 	graph?: { setup?: string; install?: string; install_fallback?: string; covers?: string };
+	lsp?: { languages: string[] };
 	conventions: string[];
 	code_roots: string[];
 	role_skills?: Record<string, string[]>;

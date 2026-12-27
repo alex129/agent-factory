@@ -61,6 +61,7 @@ import {
 	worktreeTree,
 	writeReport,
 } from './fixture-run/turns.mjs';
+import { createLspStub, functionSymbol } from './fixture-run/lsp-stub.mjs';
 import { main as runState } from './run-state.ts';
 
 const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.ts');
@@ -3306,5 +3307,99 @@ describe('next: protected tests', () => {
 		okNext(run);
 
 		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+	});
+});
+
+describe('next: blast radius with the lsp references', () => {
+	const INDIRECT = 'apps/api/src/orders/indirect.ts';
+	const INDIRECT_TEST = 'apps/api/src/orders/indirect.test.ts';
+	const DIRECT_TEST = 'apps/api/src/orders/invoice.test.ts';
+	const BASE_FILES = {
+		[INDIRECT]: 'export const indirect = 1;\n',
+		[INDIRECT_TEST]: 'export const seen = 1;\n',
+		[DIRECT_TEST]: "import { total } from './total';\n\nexport const seen = total;\n",
+	};
+	const HEADING = `## references ${PRODUCTION}#total`;
+
+	const declareLsp = (binding) => {
+		binding.lsp = { languages: ['typescript'] };
+	};
+
+	const stubUsing = (...files) =>
+		createLspStub({
+			overview: { [PRODUCTION]: { Constant: ['total'] } },
+			symbols: { [`${PRODUCTION}#total`]: [functionSymbol('total', [1, 50])] },
+			references: { [`${PRODUCTION}#total`]: Object.fromEntries(files.map((file) => [file, [1]])) },
+		});
+
+	function withEnvironment(variables, action) {
+		const previous = Object.keys(variables).map((name) => [name, process.env[name]]);
+		Object.assign(process.env, variables);
+		try {
+			return action();
+		} finally {
+			for (const [name, value] of previous) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	}
+
+	const blastTestsOf = (run) => read(run.root, '.agent-runs/blast_tests.md').split('\n').filter(Boolean).sort();
+
+	test('should add the references to every digest after the consumers and join the tests that use a changed symbol', () => {
+		const stub = stubUsing(INDIRECT_TEST);
+		const secondDigest = '.agent-runs/digest_none_web.md';
+
+		const { run, result } = withEnvironment(stub.env, () =>
+			cycleDone({
+				manualBlast: true,
+				binding: declareLsp,
+				baseFiles: BASE_FILES,
+				arrange: (run) => write(run.root, secondDigest, '## Intent\nweb\n'),
+			}),
+		);
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.deepEqual(blastTestsOf(run), [INDIRECT_TEST, DIRECT_TEST]);
+		for (const digest of ['.agent-runs/digest_none_backend.md', secondDigest]) {
+			const text = read(run.root, digest);
+			assert.ok(text.indexOf(HEADING) > text.indexOf('\n## consumers\n'), text);
+			assert.ok(text.includes(`${HEADING}\n${INDIRECT_TEST}:1`), text);
+		}
+		assert.equal(stub.starts().length, 1);
+	});
+
+	test('should halt at the blast radius when the only use of a changed symbol outside the change is not a test', () => {
+		const stub = stubUsing(INDIRECT);
+
+		const { result } = withEnvironment(stub.env, () => cycleDone({ manualBlast: true, binding: declareLsp, baseFiles: BASE_FILES }));
+
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should take the same steps as without lsp and name the cause in the digest when the command fails', () => {
+		const stub = stubUsing(INDIRECT);
+		const without = cycleDone({ manualBlast: true, baseFiles: BASE_FILES });
+
+		const failed = withEnvironment({ ...stub.env, HARNESS_LSP_COMMAND: '/nonexistent/uvx' }, () =>
+			cycleDone({ manualBlast: true, binding: declareLsp, baseFiles: BASE_FILES }),
+		);
+
+		assert.deepEqual(launchNamesOf(failed.result), launchNamesOf(without.result));
+		assert.deepEqual(blastTestsOf(failed.run), blastTestsOf(without.run));
+		assert.match(blastSectionOf(failed.run), /^LSP unavailable: .*\/nonexistent\/uvx.*$/m);
+		assert.ok(blastSectionOf(failed.run).includes(`## file ${PRODUCTION}\n## consumers\n`), blastSectionOf(failed.run));
+	});
+
+	test('should never start the server and add no references when the binding has no lsp', () => {
+		const stub = stubUsing(INDIRECT);
+
+		const { run, result } = withEnvironment(stub.env, () => cycleDone({ manualBlast: true, baseFiles: BASE_FILES }));
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.equal(stub.starts().length, 0);
+		assert.doesNotMatch(blastSectionOf(run), /## references|LSP unavailable/);
 	});
 });

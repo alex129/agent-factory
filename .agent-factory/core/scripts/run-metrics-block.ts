@@ -2,6 +2,7 @@ import { bucketOf, bucketsBy, contextSize } from './run-metrics/buckets.ts';
 import { collectRunEvents, summarizeCollectedRun } from './run-metrics/collect.ts';
 import { agentsOf, chronological, isAuxiliaryQuery, modelAliasOf, modelOf, PHASES, roleModelGroupsOf, timeOf } from './run-metrics/events.ts';
 import { MINUTE_MS, roundToOneDecimal } from './run-metrics/format.ts';
+import { lspTotalsOf } from './run-metrics/lsp.ts';
 import { parseMetricsFile } from './run-metrics/metrics-file.ts';
 import type {
 	AgentTypes,
@@ -129,7 +130,7 @@ function nullReasonsOf(block: Omit<RunMetricsBlock, 'nullReasons'>, diffError: s
 	return reasons;
 }
 
-export function buildRunMetricsBlock({ metricsText, events, sessionLog, diff, diffError, codex }: BlockSources): RunMetricsBlock {
+export function buildRunMetricsBlock({ metricsText, events, sessionLog, refsLog, diff, diffError, codex }: BlockSources): RunMetricsBlock {
 	const metrics = parseMetricsFile(metricsText);
 	const run = collectRunEvents({ events, sessionLog, metricsText, codex });
 	const block = {
@@ -148,6 +149,7 @@ export function buildRunMetricsBlock({ metricsText, events, sessionLog, diff, di
 		rounds: metrics.rounds,
 		diff: diff ?? null,
 		tokens: blockTokens(run),
+		...(typeof refsLog === 'string' ? { lsp: lspTotalsOf(refsLog) } : {}),
 	};
 	return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null) };
 }
