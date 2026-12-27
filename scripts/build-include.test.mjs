@@ -2316,6 +2316,79 @@ describe('the red evidence rule', () => {
 	});
 });
 
+describe('UI environments in the core texts', () => {
+	const UI_ENVIRONMENTS_BLOCK = 'ui-environments';
+	const NAMED_UI_ID = /(?<![-.\w])(web|mobile)(?![-\w])(?! screens)/;
+
+	function uiEnvironmentsBlock(binding) {
+		return contentOrError(() => PROJECT_BLOCK_RENDERERS[UI_ENVIRONMENTS_BLOCK](binding));
+	}
+
+	function coreTexts() {
+		return ['roles', 'skills'].flatMap((folder) =>
+			readdirSync(join(PACKAGE_DIR, folder), { recursive: true })
+				.filter((name) => name.endsWith('.md'))
+				.map((name) => join(folder, name)),
+		);
+	}
+
+	test('should name no environment by the id web or mobile when the role, mode and skill sources are read', () => {
+		const offending = coreTexts().flatMap((path) =>
+			readFileSync(join(PACKAGE_DIR, path), 'utf8')
+				.split('\n')
+				.flatMap((line, index) => (NAMED_UI_ID.test(line) ? [`${path}:${index + 1}`] : [])),
+		);
+		assert.deepEqual(offending, []);
+	});
+
+	test('should report a text when it names one id, a longer list of ids or both with and/or', () => {
+		const definitions = [
+			'a UI environment (web)',
+			'a UI environment (`mobile`)',
+			'a UI environment (web, storefront, mobile)',
+			'web and/or mobile',
+			'a web or mobile environment',
+		];
+
+		assert.deepEqual(
+			definitions.filter((definition) => !NAMED_UI_ID.test(definition)),
+			[],
+		);
+	});
+
+	test('should list exactly the environments that declare ui.source when an environment is renamed and another drops its ui', () => {
+		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		binding.environments.find((environment) => environment.id === 'storefront').id = 'zz-front';
+		delete binding.environments.find((environment) => environment.id === 'web').ui;
+
+		assert.equal(uiEnvironmentsBlock(binding), '`zz-front`, `mobile`');
+	});
+
+	test('should say there is none when no environment declares ui.source', () => {
+		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		for (const environment of binding.environments) delete environment.ui;
+
+		assert.match(uiEnvironmentsBlock(binding), /^None\b/);
+	});
+
+	test('should carry the UI environments of the binding in the orchestrator role and the reviewer launch when the harness builds on both providers', () => {
+		const expected = loadProjectBinding(REPO_ROOT)
+			.environments.filter((environment) => environment.ui?.source !== undefined)
+			.map((environment) => `\`${environment.id}\``)
+			.join(', ');
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const bodies = [
+			['Claude orchestrator', fileOf(claude, `${CLAUDE_AGENTS_DIR}/orchestrator.md`)],
+			['Codex orchestrator', fileOf(codex, `${CODEX_AGENTS_DIR}/orchestrator.md`)],
+			['Claude reviewer launch', fileOf(claude, `${CLAUDE_MODES_DIR}/orchestrator/launch/reviewer.md`)],
+			['Codex reviewer launch', fileOf(codex, `${CODEX_MODES_DIR}/orchestrator/launch/reviewer.md`)],
+		];
+		const lacking = bodies.filter(([, body]) => !body.split('\n').some((line) => line.trim() === expected)).map(([label]) => label);
+		assert.deepEqual(lacking, []);
+	});
+});
+
 describe('the dir of the unit tests in the built harness', () => {
 	test('should carry the dir of a unit entry into binding.json and the environment-checks block', () => {
 		const root = createRepoCopy();

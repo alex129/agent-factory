@@ -111,7 +111,7 @@ Merge the Step 0 findings and the Step 1 reports (none for size S). Every open q
 
 ### Step 2b: Offer a design (interactive only)
 
-Runs after every doubt is resolved and before the Issue Readiness summary. Offer it only when `exploration.md` › Affected Surfaces name a screen or component in a UI environment (web or mobile) and the planned impact changes what a user sees: a new screen, a new component, a changed layout or flow. Text-only changes and fixes with no visual effect get no offer, and an unattended run never offers or makes one.
+Runs after every doubt is resolved and before the Issue Readiness summary. Offer it only when `exploration.md` › Affected Surfaces name a screen or component in a UI environment (listed under Environment Config: binding `ui.source`, whatever its id) and the planned impact changes what a user sees: a new screen, a new component, a changed layout or flow. Text-only changes and fixes with no visual effect get no offer, and an unattended run never offers or makes one.
 
 When the session has no tool to build a Design canvas, make no offer and continue to the gate without a design; this never blocks.
 

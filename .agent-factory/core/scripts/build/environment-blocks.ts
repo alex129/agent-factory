@@ -40,6 +40,11 @@ export function renderEnvironmentConfigBlock(binding: ProjectBinding) {
 	return [...ENVIRONMENT_CONFIG_HEADER, ...rows].join('\n');
 }
 
+export function renderUiEnvironmentsBlock(binding: ProjectBinding) {
+	const ids = binding.environments.filter((environment) => environment.ui?.source !== undefined).map((environment) => environment.id);
+	return ids.length === 0 ? 'None in this project.' : codeList(ids);
+}
+
 export function bindingTextBlock(dottedKey: string) {
 	return (binding: ProjectBinding) => resolveProjectKey(binding, dottedKey).replace(/\s+$/, '');
 }
