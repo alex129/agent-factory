@@ -1,6 +1,8 @@
+import { EXIT_OK } from '../run-metrics/cli.ts';
+import { entriesResult } from '../run-metrics/entry-commands.ts';
 import { METRICS, RUNS } from '../run-state/record.ts';
 import { unique } from './environments.ts';
-import { read, runFiles, tool } from './io.ts';
+import { read, runFiles } from './io.ts';
 import { digestOf, PLAN } from './paths.ts';
 import { planEnvs } from './plan.ts';
 import { failedRows } from './reports.ts';
@@ -17,8 +19,12 @@ export function latestVerifyReports(run: Run): string[] {
 }
 
 export function entries(run: Run, kind: string): string {
-	const result = tool(run, ['./run-metrics.mjs', './run-metrics.ts'], ['entries', METRICS, kind]);
-	return result.status === 0 ? result.stdout.trim() : `${kind}: unavailable (${result.stderr.trim()})`;
+	try {
+		const { code, text } = entriesResult(run.cwd, run.binding, METRICS, kind);
+		return code === EXIT_OK ? text.trim() : `${kind}: unavailable (${text.trim()})`;
+	} catch (error) {
+		return `${kind}: unavailable (${(error as Error).message})`;
+	}
 }
 
 export function specBlock(run: Run, change: string): string[] {

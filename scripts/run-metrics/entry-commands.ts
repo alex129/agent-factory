@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { loadRepositoryBinding, resolveProjectKey } from '../project-binding.ts';
 import { agentContextUsage, registeredEntries } from '../run-metrics-block.ts';
 import {
@@ -13,7 +13,7 @@ import {
 	THRESHOLD_FLAG,
 	USAGE,
 } from './cli.ts';
-import type { Output, Writer } from './types.ts';
+import type { Output } from './types.ts';
 
 const ENTRIES_OPERANDS = 2;
 const CONTEXT_OPERANDS = 2;
@@ -54,22 +54,29 @@ function entriesHeadings(binding: unknown) {
 	};
 }
 
-function entryBodies(metricsFile: string, metricsText: string, kind: string, stderr: Writer) {
+const failure = (message: string) => ({ code: EXIT_FAILURE, text: `run-metrics: ${message}\n` });
+
+function entryBodies(root: string, metricsFile: string, metricsText: string, kind: string) {
 	const open = registeredEntries(metricsText).filter((entry) => entry.kind === kind && (kind === 'decision' || !entry.closed));
 	const bodies: { text: string; whatChange: boolean }[] = [];
 	for (const { id } of open) {
-		const text = readOptionalText(join(dirname(metricsFile), `entry_${id}.md`));
-		if (text === null) {
-			stderr.write(`run-metrics: missing entry file entry_${id}.md next to ${metricsFile}\n`);
-			return null;
-		}
+		const text = readOptionalText(resolve(root, dirname(metricsFile), `entry_${id}.md`));
+		if (text === null) return { missing: id };
 		bodies.push({ text: text.trimEnd(), whatChange: kind === 'doubt' && (text.split('\n')[0] as string).includes('what-change') });
 	}
-	return [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)];
+	return { ordered: [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)] };
 }
 
-export function entriesResult(_root: string, _binding: unknown, _metricsFile: string, _operand: string): { code: number; text: string } {
-	throw new Error('not implemented: entriesResult');
+export function entriesResult(root: string, binding: unknown, metricsFile: string, operand: string): { code: number; text: string } {
+	const headings = entriesHeadings(binding);
+	if (!Object.hasOwn(headings, operand)) return failure(`unknown ${ENTRIES_COMMAND} operand "${operand}": use doubts, decisions or follow-ups`);
+	const metricsText = readOptionalText(resolve(root, metricsFile));
+	if (metricsText === null) return failure(`could not read the metrics file ${metricsFile}`);
+	const { heading, kind } = headings[operand as keyof typeof headings];
+	const { ordered, missing } = entryBodies(root, metricsFile, metricsText, kind);
+	if (ordered === undefined) return failure(`missing entry file entry_${missing}.md next to ${metricsFile}`);
+	const body = ordered.length === 0 ? resolveProjectKey(binding, 'reports.none') : ordered.map(({ text }) => text).join('\n\n');
+	return { code: EXIT_OK, text: `${heading}\n\n${body}\n` };
 }
 
 export function runEntries(args: string[], { stdout, stderr }: Output) {
@@ -78,21 +85,7 @@ export function runEntries(args: string[], { stdout, stderr }: Output) {
 		return EXIT_USAGE;
 	}
 	const [metricsFile, operand] = args as [string, string];
-	const binding = loadRepositoryBinding();
-	const headings = entriesHeadings(binding);
-	if (!Object.hasOwn(headings, operand)) {
-		stderr.write(`run-metrics: unknown ${ENTRIES_COMMAND} operand "${operand}": use doubts, decisions or follow-ups\n`);
-		return EXIT_FAILURE;
-	}
-	const metricsText = readOptionalText(metricsFile);
-	if (metricsText === null) {
-		stderr.write(`run-metrics: could not read the metrics file ${metricsFile}\n`);
-		return EXIT_FAILURE;
-	}
-	const { heading, kind } = headings[operand as keyof typeof headings];
-	const ordered = entryBodies(metricsFile, metricsText, kind, stderr);
-	if (ordered === null) return EXIT_FAILURE;
-	const body = ordered.length === 0 ? resolveProjectKey(binding, 'reports.none') : ordered.map(({ text }) => text).join('\n\n');
-	stdout.write(`${heading}\n\n${body}\n`);
-	return EXIT_OK;
+	const { code, text } = entriesResult(process.cwd(), loadRepositoryBinding(), metricsFile, operand);
+	(code === EXIT_OK ? stdout : stderr).write(text);
+	return code;
 }

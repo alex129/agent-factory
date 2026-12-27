@@ -10,8 +10,8 @@ import { fileStem, isFile, type Section, section, textLines, uniqueSorted } from
 const LINE_RANGE = /^(\d+)-(\d+)$/;
 const TEST_FILE_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
-function repositoryFile(root: string, file: string) {
-	const absolute = path.resolve(process.cwd(), file);
+function repositoryFile(root: string, file: string, base: string) {
+	const absolute = path.resolve(base, file);
 	const relative = path.relative(root, absolute);
 	if (relative.startsWith('..') || path.isAbsolute(relative)) throw new UsageError(`${file} is outside the repository`);
 	if (!isFile(absolute)) throw new UsageError(`${file} is not a file`);
@@ -52,17 +52,17 @@ function testFilesOf(root: string, file: string) {
 	return uniqueSorted([...sameFolderTests, ...importingTests]);
 }
 
-export function consumersSection(_root: string, _file: string): Section {
-	throw new Error('not implemented: consumersSection');
+export function consumersSection(root: string, file: string): Section {
+	return section('## consumers', consumerLines(root, repositoryFile(root, file, root)));
 }
 
 export function fileContext(root: string, values: Arguments) {
-	const file = repositoryFile(root, values.get(FILE_OPTION) as string);
+	const file = repositoryFile(root, values.get(FILE_OPTION) as string, process.cwd());
 	const range = lineRangeOf(values.get(LINES_OPTION) as string | undefined);
 	const environment = values.has(CONVENTIONS_OPTION) ? environmentOf(root, values.get(CONVENTIONS_OPTION) as string) : null;
 	const sections = [fileSection(root, file, range)];
 	if (values.has(TESTS_OPTION)) sections.push(section('## tests', testFilesOf(root, file)));
-	if (values.has(CONSUMERS_OPTION)) sections.push(section('## consumers', consumerLines(root, file)));
+	if (values.has(CONSUMERS_OPTION)) sections.push(consumersSection(root, file));
 	if (environment !== null) sections.push(...conventionsSections(root, environment, file));
 	return sections;
 }
