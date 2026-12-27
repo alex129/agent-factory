@@ -8273,7 +8273,7 @@ function diffContext(root, values) {
 }
 
 // scripts/context/ctx-file.ts
-import { readFileSync as readFileSync6 } from "node:fs";
+import { closeSync, openSync, readFileSync as readFileSync6 } from "node:fs";
 import path7 from "node:path";
 
 // scripts/context/ctx-consumers.ts
@@ -8453,7 +8453,9 @@ function testFilesOf(root, file) {
   return uniqueSorted([...sameFolderTests, ...importingTests]);
 }
 function consumersSection(root, file) {
-  return section("## consumers", consumerLines(root, repositoryFile(root, file, root)));
+  const target = repositoryFile(root, file, root);
+  closeSync(openSync(path7.join(root, target)));
+  return section("## consumers", consumerLines(root, target));
 }
 function fileContext(root, values) {
   const file = repositoryFile(root, values.get(FILE_OPTION), process.cwd());

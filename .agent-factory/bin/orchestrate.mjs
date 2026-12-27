@@ -10714,6 +10714,7 @@ locked ${tests.join(", ")} in ${lock}`;
 }
 
 // scripts/context/ctx-file.ts
+import { closeSync, openSync, readFileSync as readFileSync9 } from "node:fs";
 import path5 from "node:path";
 
 // scripts/escape-regexp.ts
@@ -10922,7 +10923,9 @@ function repositoryFile(root, file, base) {
   return relative2.split(path5.sep).join("/");
 }
 function consumersSection(root, file) {
-  return section("## consumers", consumerLines(root, repositoryFile(root, file, root)));
+  const target = repositoryFile(root, file, root);
+  closeSync(openSync(path5.join(root, target)));
+  return section("## consumers", consumerLines(root, target));
 }
 
 // scripts/refs/text.ts

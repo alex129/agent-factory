@@ -6849,6 +6849,7 @@ test('a hook whose decision the other cases call directly still allows and block
 
 	withConventionProject(undefined, (project) => {
 		const env = { ...process.env, CLAUDE_PROJECT_DIR: project.root };
+		assertProcess(CONVENTION_WRITES_HOOK, fencedWrite(API_CONVENTIONS), env, BLOCKED);
 		assertProcess(CONVENTION_WRITES_HOOK, { cwd: project.root, ...fencedWrite(API_CONVENTIONS) }, env, BLOCKED);
 		assertProcess(CONVENTION_WRITES_HOOK, { cwd: project.root, ...fencedWrite('apps/api/src/x.ts') }, env);
 	});
@@ -6859,15 +6860,23 @@ test('a hook whose decision the other cases call directly still allows and block
 
 	assertProcess(REVERT_HOOK, fencedWrite('apps/web/src/x.ts'), undefined, BLOCKED);
 	assertProcess(REVERT_HOOK, fencedWrite('.agent-runs/review_x.md'), undefined);
+	assertProcess(REVERT_HOOK, fencedWrite(join(hookSandbox, '.agent-runs', 'review_x.md')), undefined);
 
 	assertProcess('block-source-writes.ts', bash('echo x > apps/web/src/foo.ts'), undefined, BLOCKED);
 	assertProcess('block-source-writes.ts', bash('git status'), undefined);
+	const sourceWrite = bash('echo x > services/a.ts');
+	assertProcess('block-source-writes.ts orchestrator', { ...sourceWrite, agent_type: 'developer' }, fixtureEnv);
+	assertProcess('block-source-writes.ts orchestrator', { ...sourceWrite, agent_type: 'orchestrator' }, fixtureEnv, BLOCKED);
+	assertProcess('block-source-writes.ts orchestrator', sourceWrite, fixtureEnv, BLOCKED);
 
 	const codex = guardEnv({ HARNESS_PROVIDER: 'codex' });
 	assertProcess(GUARD_HOOK, guardPayload('git reset --hard', guardRepo), codex, /^git-reset-hard:/);
 	assertProcess(GUARD_HOOK, guardPayload('git status', guardRepo), codex);
+	const claude = spawnHook(GUARD_HOOK, guardPayload('git reset --hard', guardRepo), guardEnv({}));
+	assert.equal(decisionOf(claude).permissionDecision, 'ask', 'the Claude decision is written to stdout');
 
 	const wrapped = guardEnv({ CLAUDE_PROJECT_DIR: wrapperProject() });
 	assertProcess(WRAPPER_HOOK, bash('pnpm test'), wrapped, BLOCKED);
 	assertProcess(WRAPPER_HOOK, bash('git status'), wrapped);
+	assertProcess(WRAPPER_HOOK, bash(`${WRAPPER_RUN_STATE} verify gate -- node bin/agent-factory.mjs build`), wrapped);
 });

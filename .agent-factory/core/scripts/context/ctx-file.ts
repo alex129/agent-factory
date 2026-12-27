@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { escapeRegExp } from '../escape-regexp.ts';
 import { consumerLines, importingFiles } from './ctx-consumers.ts';
@@ -53,7 +53,9 @@ function testFilesOf(root: string, file: string) {
 }
 
 export function consumersSection(root: string, file: string): Section {
-	return section('## consumers', consumerLines(root, repositoryFile(root, file, root)));
+	const target = repositoryFile(root, file, root);
+	closeSync(openSync(path.join(root, target)));
+	return section('## consumers', consumerLines(root, target));
 }
 
 export function fileContext(root: string, values: Arguments) {

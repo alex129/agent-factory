@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -1862,6 +1862,26 @@ describe('the engine reading its own entries and consumers', () => {
 		});
 
 		assert.ok(blastSectionOf(run).includes(`\n${link}: ctx failed: ctx: ${link} is not a file\n${CTX_USAGE}\n`), blastSectionOf(run));
+	});
+
+	test('should give the EACCES error of ctx and halt at the blast radius when a changed file cannot be opened', () => {
+		const link = `${dirname(PRODUCTION)}/unreadable`;
+		const writeOnlyEvenForRoot = '/proc/sys/vm/compact_memory';
+
+		const { run, result } = cycleDone({
+			manualBlast: true,
+			created: [link],
+			arrange: (run) => symlinkSync(writeOnlyEvenForRoot, join(run.root, link)),
+		});
+
+		const failure = `ctx: EACCES: permission denied, open '${join(realpathSync(run.root), link)}'`;
+		const cli = spawnSync(process.execPath, [join(PACKAGE_DIR, 'scripts', 'context', 'ctx.ts'), '--file', link, '--consumers'], {
+			cwd: run.root,
+			encoding: 'utf8',
+		});
+		assert.equal(cli.stderr, `${failure}\n`);
+		assert.ok(blastSectionOf(run).includes(`\n${link}: ctx failed: ${failure}\n`), blastSectionOf(run));
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
 	});
 
 	test('should write the error message in the digest when reading the consumers throws', () => {
