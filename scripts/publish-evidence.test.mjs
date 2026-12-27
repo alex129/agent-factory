@@ -235,7 +235,7 @@ const COMMENT_URL = `https://github.com/${REPO}/pull/7#issuecomment-100`;
 const checkoutOf = (project) => ({
 	head: git(project.root, 'rev-parse', 'HEAD'),
 	branch: git(project.root, 'rev-parse', '--abbrev-ref', 'HEAD'),
-	status: git(project.root, 'status', '--porcelain', '--ignored'),
+	status: git(project.root, 'status', '--porcelain', '--ignored', '--untracked-files=all'),
 	index: git(project.root, 'ls-files', '--stage'),
 });
 
