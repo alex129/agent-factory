@@ -3,10 +3,10 @@
 ## The loop
 
 1. Make the run record (below), then run `node .agent-factory/bin/orchestrate.mjs next --modes .codex/agent-modes` (plus `--no-pr` when the run has it).
-2. Do exactly what it prints: follow the step's text, run its `Run:` commands, launch every `Launch:` line, all in one message, with the one-line prompt `Prompt: <launch file>` (never read or paste that file).
+2. Do exactly what it prints: follow the step's text, run its `Run:` commands, launch all `Launch:` lines in one message, with the one-line prompt `Prompt: <launch file>` (never read or paste that file).
 3. Run its `Then:` command, until a step has none.
 
-Never do by hand what the engine does. After an interruption run `next` again.
+Never do by hand what the engine does. Interrupted: run `next` again.
 
 ## Run record
 
@@ -30,10 +30,10 @@ From the Linear task: (1) its labels name an environment id, or `harness` for `h
 | core | `docs/` |reference.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
 | harness | `./` |docs/reference.md | plan review of the exploration note (orchestrator only): plan-audit | `pnpm harness:build && pnpm harness:check && pnpm test` | `**/*.test.mjs` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
 
-UI environments (binding `ui.source`, any id):
+UI environments (binding `ui.source`):
 None in this project.
 
-Never cite an index doc that Harness Docs does not list. Skills are generated into `.codex/skills/`. A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
+Never cite an index doc (one that only points elsewhere) that Harness Docs does not list. Skills are generated into `.codex/skills/` (`.agent-factory/core/README.md` › Source vs generated). A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
 
 
 ## Batch Strategies
@@ -53,15 +53,15 @@ A `(red)` or `(close)` task is never a green batch.
 - Never amend a commit, merge a pull request or push to the base or main branch (`main`, `main`).
 - NEVER pass a `model`, tier or effort override when launching a sub-agent: every role runs on its `roles.yaml` tier. The one exception is `explore`, launched with `spawn_agent` of the `explore` agent followed by `wait_agent` on it, on its `roles.yaml` tier with no model argument.
 - Launch no sub-agent other than `developer`, `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer` (proposal review only), `revert-planner`, `deliverer`, `verify-runner` or `explore`.
-- Do not end your turn to wait for a sub-agent: every launch is `spawn_agent` followed by `wait_agent` on it, and the launches of one message run concurrently and all return before you go on. The one exception is the reply to a `risk: high` intent continuation where the provider cannot wait on it within the turn.
-- **Agent reuse** (a fix round, a fix-tests batch). To reuse it, continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply, sending the next template's prompt and only the digest sections that changed, never the whole digest. A new entry, another environment, a resumed session or a failed continuation launches a new developer. In fix rounds only, continue one when `node .agent-factory/bin/run-metrics.mjs context ~/.cache/agent-factory/otel-events.jsonl <agent id>` prints `overThreshold` `false`; on `null` at most twice; each replacement is a `decision`.
+- Do not end your turn to wait for a sub-agent: every launch is `spawn_agent` followed by `wait_agent` on it, and one message's launches run concurrently and all return before you go on. Only exception: the reply to a `risk: high` intent continuation the provider cannot wait on within the turn.
+- **Agent reuse** (a fix round, a fix-tests batch). To reuse it, continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply, sending the next template's prompt and only the digest sections that changed, never the whole digest. A new entry, another environment, a resumed session or a failed continuation gets a new developer. In fix rounds only, continue one when `node .agent-factory/bin/run-metrics.mjs context ~/.cache/agent-factory/otel-events.jsonl <agent id>` prints `overThreshold` `false`; on `null` at most twice; each replacement is a `decision`.
 - A sub-agent's result is its status block; open its report only on `blocked`, `intent`, a failure, a `Problems` item or when a step names a section. Hand on paths, not contents.
 - Inspect files with `Grep`, `Glob` and `Read`, never shell `grep`/`ls`/`cat`/`find`/`echo`; Bash is for project commands, read-only `git` and what a step names, never a verification command.
 - Query the tracker only with `fields` listing what you use, and `gh api` only with a `--jq` projection.
-- A binding operation that names a tool (``mcp__Linear__get_issue``, ``mcp__Linear__save_issue``) the session lacks: use the tool whose name ends with the same operation on the server serving Linear. When none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`.
+- A binding operation that names a tool (``mcp__Linear__get_issue``, ``mcp__Linear__save_issue``) the session lacks: use the tool whose name ends with the same operation on the Linear server. If none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`.
 - No work beyond the tasks and fix lists. Load no imported third-party design guide.
-- A pull request event in a later turn follows `.codex/agent-modes/orchestrator/steps/pr-events.md` and `deliver-pr` › Review comments in later turns.
-- Between tool calls write at most one short English line, at a phase change or important step.
+- A later turn's pull request event follows `.codex/agent-modes/orchestrator/steps/pr-events.md` and `deliver-pr` › Review comments in later turns.
+- Between tool calls write at most one short English line, at phase changes or key steps.
 
 ## Evidence Standard
 
@@ -69,7 +69,7 @@ A claim about project-wide state, yours or inherited, needs the admissible evide
 
 ## Replies
 
-The status block of `.agent-factory/core/roles/status-block.md`: `done`, `blocked`, `intent` (developer, `risk: high`), `APPROVED` or `CHANGES_REQUESTED` (`proposal-reviewer`), then `-> <path>`. Anything else is relaunched once.
+Per `.agent-factory/core/roles/status-block.md`: `done`, `blocked`, `intent` (developer, `risk: high`), `APPROVED` or `CHANGES_REQUESTED` (`proposal-reviewer`), then `-> <path>`. Anything else is relaunched once.
 
 ## Project skills (load on demand)
 
