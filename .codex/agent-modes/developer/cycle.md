@@ -41,7 +41,7 @@ Its tasks are the close tasks of the launch file plus what you add yourself and 
 - A close work with tasks of a test kind reads `.codex/agent-modes/developer/stability.md` in full before writing them; one that writes or runs an evidence spec reads `.codex/agent-modes/developer/ui.md`.
 - Run what you wrote as `## Run what you wrote` says (the files of the kinds whose `In session` is no are written and checked, not run; the kinds whose `In session` is yes run once each in the session), and every red file of the entry once as well.
 - **Coverage.** Each close test names the criterion it covers (`C<n>` of the digest's `## Intent`) in the `Criterion` column of `### Coverage`, and a criterion left with no test goes under `Issues` and on your `Problems` line as `Criterion C<n> uncovered (<outcome>) — <why>` (the `(<outcome>)` only when one outcome is uncovered). A red test that still fails after the last green step goes under `Issues` as `Red test still failing: <file › test>`, left as it is.
-- **Every new `data-testid`** under the UI root of your environment's row of `environment-checks` that marks a UI state is asserted and captured by this close work; one you cannot capture is listed under `Issues` as `Needs UI evidence: <id> — <state>`.
+- **Every new `data-testid`**: in an environment with a kind whose `Captures` is yes in the `test-kinds` table, each one under the UI root of your environment's row of `environment-checks` that marks a UI state is asserted and captured by this close work; one you cannot capture is listed under `Issues` as `Needs UI evidence: <id> — <state>`.
 
 ### Report
 

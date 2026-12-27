@@ -17,6 +17,16 @@ const securityReviewOn = () => {
 		.some((row) => row.endsWith('| yes |'));
 };
 
+const environmentEntry = (dir) => {
+	const [, section = ''] = readFileSync('harness/project.yaml', 'utf8').split(/^environments:.*$/m);
+	const [body] = section.split(/^(?=[A-Za-z_])/m);
+	const indent = body.match(/^( *)- /m)?.[1] ?? '';
+	const entries = body.split(new RegExp(`^${indent}- `, 'm'));
+	return entries.find((entry) => new RegExp(`(- |paths:.*)["']?${dir}`).test(entry)) ?? '';
+};
+
+const UI_CAPTURES_OFF = /^( *)ui:(?: *\{[^}]*\bcaptures: false\b|(?:\n\1 .*)*?\n\1 +captures: false\b)/m;
+
 const resultNames = (label) => {
 	const result = readFileSync('.agent-runs/setup-result.md', 'utf8');
 	const line = result.match(new RegExp(`^\\W*lint rules ${label}:(.*)$`, 'im'))?.[1] ?? '';
@@ -70,6 +80,16 @@ describe('setup of a project with no harness', () => {
 		assert.equal(existsSync('.agents/skills/security-review/SKILL.md'), true);
 		const output = execFileSync('node', ['.agent-factory/bin/check.mjs'], { encoding: 'utf8' });
 		assert.doesNotMatch(output, /security-review is not listed/);
+	});
+
+	test('should store the no on the UI environment with no evidence spec when the UI evidence answer is no', () => {
+		assert.match(environmentEntry('apps/web/'), UI_CAPTURES_OFF);
+	});
+
+	test('should keep the captures kind of the storefront with no question when it already has evidence specs', () => {
+		const storefront = environmentEntry('apps/storefront/');
+		assert.match(storefront, /captures: true\b/);
+		assert.doesNotMatch(storefront, UI_CAPTURES_OFF);
 	});
 
 	test('should list no leftover when the setup ends', () => {

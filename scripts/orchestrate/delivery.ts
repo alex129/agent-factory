@@ -1,15 +1,17 @@
 import { posix } from 'node:path';
+import { issuesOf, listCaptures } from '../captures.ts';
 import { git } from '../run-state/git.ts';
 import { checkRun, METRICS, RUNS } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { block, halt, template } from './blocks.ts';
 import { unique } from './environments.ts';
-import { chosenFiles, hasSessionlessKinds, kindFiles, SKIPPED_PREFIX, skippedFinalRun } from './final-run.ts';
+import { captureFiles, chosenFiles, hasSessionlessKinds, kindFiles, SKIPPED_PREFIX, skippedFinalRun } from './final-run.ts';
 import { fixRound } from './fix.ts';
 import { gitOut, has, metrics, read, remove } from './io.ts';
 import { attempts, launchMissing, recordFailure, status } from './launches.ts';
 import { answerFile, digestOf, RESULT, SUMMARY } from './paths.ts';
 import { requiredPlan } from './plan.ts';
+import { sectionOf } from './reports.ts';
 import { baseBranch, baseRef, branchRef, currentBranchName, projectBase } from './repository.ts';
 import { writeResult } from './result.ts';
 import { accept, accepted, once, ops } from './run-record.ts';
@@ -65,8 +67,12 @@ export function unstackBranch(run: Run, blocker: string, merged: string): string
 	return ref;
 }
 
+const delivererReport = (turn: number) => `${RUNS}/deliver_none${turn === 1 ? '' : `-r${turn}`}.md`;
+
+const finalReport = (final: string) => `${RUNS}/verify_none_${final}.md`;
+
 function delivererLaunch(run: Run, name: string, turn: number): Launch {
-	const report = `${RUNS}/deliver_none${turn === 1 ? '' : `-r${turn}`}.md`;
+	const report = delivererReport(turn);
 	return {
 		role: 'deliverer',
 		name,
@@ -84,8 +90,9 @@ function delivererLaunch(run: Run, name: string, turn: number): Launch {
 }
 
 function finalFiles(run: Run): string[] {
-	const files = kindFiles(run, unique(run.files));
-	if (!hasSessionlessKinds(run)) return unique(files);
+	const block = unique(run.files);
+	const files = unique([...kindFiles(run, block), ...captureFiles(run, block)]);
+	if (!hasSessionlessKinds(run)) return files;
 	const answer = answerFile('final');
 	if (!has(run, answer))
 		halt(run, {
@@ -96,10 +103,10 @@ function finalFiles(run: Run): string[] {
 	return unique([...files, ...chosenFiles(run, answer)]);
 }
 
-function finalLaunch(run: Run, report: string, listed: string[]): Launch {
+function finalLaunch(run: Run, { name, report }: { name: string; report: string }, listed: string[]): Launch {
 	return {
 		role: 'verify-runner',
-		name: 'final1',
+		name,
 		report,
 		text: () => {
 			const environments = requiredPlan(run).environments as string[];
@@ -113,24 +120,54 @@ function finalLaunch(run: Run, report: string, listed: string[]): Launch {
 	};
 }
 
-function deliverLaunches(run: Run, name: string, turn: number) {
+function clearCaptures(run: Run, name: string, listed: string[]) {
+	const cleared = `${name}_captures`;
+	if (captureFiles(run, listed).length === 0 || accepted(run, cleared)) return;
+	const issues = issuesOf(requiredPlan(run));
+	const dir = run.binding.tests.ui_evidence_dir;
+	if (dir) for (const file of listCaptures(run.cwd, { dir, issues }, ['--others', '--ignored', '--exclude-standard'])) remove(run, file);
+	accept(run, cleared);
+}
+
+const HANDED_BACK_FINAL_RUN = /^\s*-\s*\W*(?:kind:\s*)?final-run\b/m;
+
+function tookOverFinalRun(run: Run, turn: number): boolean {
+	const report = delivererReport(turn);
+	return status(run, deliverName(turn), report) === 'done' || HANDED_BACK_FINAL_RUN.test(sectionOf(read(run, report), 'Handback'));
+}
+
+function unresolvedFirstReport(run: Run, turn: number): string[] {
+	const first = finalReport('final1');
+	if (!run.finalRun?.includes(first)) return [];
+	const earlier = Array.from({ length: turn - 1 }, (_, index) => index + 1);
+	return earlier.some((previous) => tookOverFinalRun(run, previous)) ? [] : [first];
+}
+
+function deliverLaunches(run: Run, state: State, name: string) {
+	const turn = state.delivery;
 	const deliverer = delivererLaunch(run, name, turn);
 	const listed = finalFiles(run);
 	const skippedBefore = run.finalRun?.startsWith(SKIPPED_PREFIX) === true;
 	if (listed.length === 0) run.finalRun = skippedFinalRun(run);
-	if (listed.length === 0 || (turn > 1 && !skippedBefore)) return { deliverer, launches: [deliverer] };
-	const report = `${RUNS}/verify_none_final1.md`;
-	run.finalRun = `running — ${report}`;
-	return { deliverer, launches: [deliverer, finalLaunch(run, report, listed)] };
+	const again = turn > 1 && !skippedBefore;
+	const recaptured = state.fixedAfterDelivery ? captureFiles(run, unique(run.files)) : [];
+	const files = again ? recaptured : listed;
+	if (files.length === 0) return { deliverer, launches: [deliverer] };
+	const final = `final1${again ? `-r${turn}` : ''}`;
+	const report = finalReport(final);
+	clearCaptures(run, final, files);
+	run.finalRun = `running — ${[...(again ? unresolvedFirstReport(run, turn) : []), report].join(', ')}`;
+	return { deliverer, launches: [deliverer, finalLaunch(run, { name: final, report }, files)] };
 }
 
-function launchDelivery(run: Run, state: State, turn: number): { report: string; delivered: string } {
+function launchDelivery(run: Run, state: State): { report: string; delivered: string } {
+	const turn = state.delivery;
 	const name = deliverName(turn);
 	if (turn === 1 && attempts(run, name) === 0) {
 		updateBase(run);
 		once(run, /^deliver start /m, 'deliver:start');
 	}
-	const { deliverer, launches } = deliverLaunches(run, name, turn);
+	const { deliverer, launches } = deliverLaunches(run, state, name);
 	const delivered = status(run, deliverer.name, deliverer.report);
 	const [, final] = launches;
 	if (!isAnswered(run, turn)) writeResult(run, { stop: state.stop, end: state.end as string });
@@ -158,11 +195,12 @@ function requireAnswer(run: Run, turn: number, { report, delivered }: { report: 
 
 export function deliver(run: Run, state: State) {
 	const turn = state.delivery;
-	const launched = launchDelivery(run, state, turn);
+	const launched = launchDelivery(run, state);
 	const answer = requireAnswer(run, turn, launched);
 	state.delivery += 1;
 	run.afterApproval = true;
-	if (/^Relaunch\b/m.test(read(run, answer))) return;
+	state.fixedAfterDelivery = !/^Relaunch\b/m.test(read(run, answer));
+	if (!state.fixedAfterDelivery) return;
 	const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
 	const done = fixRound(run, fix);
 	const excluded = run.binding.ci.review_excluded_paths ?? [];

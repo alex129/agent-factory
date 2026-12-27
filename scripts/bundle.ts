@@ -15,6 +15,7 @@ const ENTRY_POINTS = [
 	'run-state.ts',
 	'orchestrate.ts',
 	'probe-tests.ts',
+	'publish-evidence.ts',
 ];
 const HOOK_ENTRY_POINTS = [
 	'block-convention-writes.ts',

@@ -121,7 +121,6 @@ ci:
     gate: Tests
     burn_in: none
     tests: Tests
-    publish_ui_evidence: none
     update_visual_baselines: none
     nightly_failures: none
   labels:
@@ -133,7 +132,6 @@ ci:
   ui_evidence:
     branch: none
     comment_marker: none
-    burn_in_artifact: none
   artifacts:
     e2e_reports: none
   gate_summary:

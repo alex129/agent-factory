@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { COMMAND_MAX_BUFFER } from './diff-size.ts';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.ts';
+import { SERVER_ERROR } from './retry.ts';
 
 const TESTS_KIND = 'tests';
 const KINDS = [TESTS_KIND];
@@ -19,7 +20,6 @@ const COMPLETED_STATUS = 'completed';
 const TESTS_LISTING_SIZE = 20;
 const API_RETRIES = 3;
 const API_PAUSE_MS = 30_000;
-const SERVER_ERROR = /HTTP 5\d\d/;
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60_000;
 const EXIT_OUTCOME = 0;

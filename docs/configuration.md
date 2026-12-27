@@ -61,7 +61,7 @@ Every key is required unless marked optional; an unknown key fails the build.
 | `security_review` | boolean | Whether a diff here launches `reviewer-security`. `true` needs the `security-review` skill, listed in `role_skills.reviewer-security` and in the environment's `skills`: `check` fails when neither lists it or `.agents/skills/security-review/SKILL.md` is missing, and prints a notice when only one does |
 | `domain_design_paths` | list of string | Paths whose design the domain skills govern |
 | `domain_design_skills` | list of string | Those skills |
-| `ui` | mapping, optional | `source` (string): the UI source folder, for environments with screens |
+| `ui` | mapping, optional | `source` (string): the UI source folder, for environments with screens. `captures` (boolean, optional): `false` records that the project wants no UI evidence for the environment, so `/setup` does not ask again |
 | `tests` | list | The tests of the environment, see [`environments[].tests[]`](#environmentstests); `[]` declares none |
 
 When `tests.verification.harness` exists, the build adds a built-in `harness` environment whose paths are the harness sources and whose docs are `harness.docs`, which is then required (usually `path: .agent-factory/core/`, `read_in_full: [README.md]`; `/setup` writes it together with `tests.verification.harness`).
@@ -93,7 +93,7 @@ Any other id is one of the project's test kinds:
 | `before` | list of string | no | Commands run once before the first `run_file` that names them |
 | `checks` | list of string | no | Static commands run when the block touched files of the kind (with `<files>`) |
 | `captures` | boolean | yes | The kind produces UI captures |
-| `in_session` | boolean | yes | The developer runs it when it writes it; otherwise only the final run does |
+| `in_session` | boolean | yes | The developer runs it when it writes it; otherwise only the final run does. With `ci.ui_evidence.branch` set, the final run at delivery also runs the block's files of the `captures` kinds, whatever `in_session` says |
 
 ## `tests`
 
@@ -134,6 +134,10 @@ Optional and strict. Each value lists hook names; each name is the script `harne
 | `roles` | Mapping of role → hook names, for that role only (`update` moves the old `implementer` and `test-writer` keys to `developer`) |
 
 A name that exists both in the core and in `harness/hooks/` fails the build.
+
+## UI evidence
+
+At delivery the deliverer runs `publish-evidence.mjs`, with no CI job. It takes the `**/<tests.ui_evidence_dir><issue>/**/*.png` of the working tree, keeps them on the branch `ci.ui_evidence.branch` (one commit with no history, holding the folders of the open pull requests only) and creates or updates one pull request comment that starts with `ci.ui_evidence.comment_marker`, the images grouped by environment. It needs `ci.forge`, `ci.forge_url` and a usable `gh`; `branch: none` turns publication off. In a public repository the images are public, so captured data is invented, never real.
 
 ## `permissions`
 

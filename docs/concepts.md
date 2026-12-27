@@ -25,7 +25,7 @@ A role is one agent with one job, defined in [`roles/<role>.md`](../roles) and c
 | `finding-verifier` | support | Assumes each finding false and traces the code to confirm or refute it |
 | `proposal-reviewer` | prime | Reviews the plan of an exploration note |
 | `revert-planner` | light | Rates the reversibility of database migrations |
-| `deliverer` | light | Delivers the block: commits, pull request, CI loop, tracker |
+| `deliverer` | light | Delivers the block: commits, pull request, CI loop, UI evidence, tracker |
 | `explore` | light | The read-only search agent the orchestrator uses for broad searches (on Claude Code, the built-in `Explore` agent; on Codex, a generated agent) |
 
 Agents never talk freely. Each sub-agent writes a report under `.agent-runs/`, declares its reply word with `run-state.mjs reply <report path> <word>` (the `Reply:` line of its launch file adds the record the engine reads) and replies with a short status block whose first line is `<word> -> <report path>` (for instance `done -> .agent-runs/dev_none_red.md`); the `require-report` hook rejects any other reply.
@@ -52,6 +52,8 @@ Per queue entry and environment the orchestrator launches one `developer` in one
 3. **Fix rounds** are `fix` launches: the repro test first, then the fix. No red lock file exists then. They follow the verification and the review panel, and repeat until the panel approves, stalls or needs a decision.
 
 The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. A plan may also name `protectedTests`, unit test files the issue gives as the rule: the engine keeps them in `.agent-runs/red-lock_protected_tests.md` for the whole run and removes it at the last step. An entry exempt from the red phase has no red lock file and starts at its first green step, its commit named `contract`.
+
+**UI evidence.** With `ci.ui_evidence.branch` set, the captures of the block are taken again at delivery, and again after a fix made during it, and `publish-evidence.mjs` puts them on that branch and in one comment of the pull request, ready or draft (see [Configuration › UI evidence](configuration.md#ui-evidence)). `/setup` asks each environment with a UI and no captures whether it wants them.
 
 **Context cap.** In fix rounds the orchestrator continues a developer only while its context stays at or below 350,000 tokens (`run-metrics.mjs context`); above that it launches a fresh developer with a handover.
 

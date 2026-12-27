@@ -10,7 +10,7 @@ export type Environment = {
 };
 
 export type Binding = {
-	ci: { base_branch?: string; review_excluded_paths?: string[] };
+	ci: { base_branch?: string; review_excluded_paths?: string[]; ui_evidence?: { branch?: string } };
 	environments: (Environment & { tests: EnvironmentTest[] })[];
 	harness?: unknown;
 	tests: {
@@ -99,6 +99,7 @@ export type State = {
 	base: string;
 	delivery: number;
 	review: boolean;
+	fixedAfterDelivery?: boolean;
 	end: string | null;
 	stop: string | null;
 };

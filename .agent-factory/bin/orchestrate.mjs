@@ -7551,7 +7551,13 @@ var RETIRED_KEYS = [
   { key: "graph.unpack", renamedTo: "graph.setup" },
   { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
   { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" },
+  {
+    key: "ci.names.publish_ui_evidence",
+    hint: "removed: the delivery publishes the UI captures itself, so delete your project's own publish job and cleanup workflow; `ci.ui_evidence.branch: none` keeps publication off",
+    decide: true
+  },
+  { key: "ci.ui_evidence.burn_in_artifact", hint: "removed: delete it, the delivery publishes the UI captures itself", decide: true }
 ];
 var RETIRED_DEFAULTS = [
   {
@@ -7676,7 +7682,7 @@ var ENVIRONMENT_SCHEMA = strictShape({
   security_review: BOOLEAN,
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
-  ui: optional(shape({ source: STRING })),
+  ui: optional(shape({ source: STRING, captures: optional(BOOLEAN) })),
   tests: { ...listOf(TEST_ENTRY_SCHEMA, "id"), uniqueIds: true }
 });
 var VERIFICATION_SCHEMA = shape({
@@ -8064,10 +8070,9 @@ var overlap = (left, right) => {
   return isUnder(left, right) || isUnder(right, left);
 };
 var pathsOverlap = (first, second) => first.paths.some((left) => second.paths.some((right) => overlap(left, right)));
+var claimingEnvironment = (binding, file) => environmentsOf(binding).find((entry2) => claims(entry2, file))?.id;
 function environmentOfFile(run, file) {
-  const all = environmentsOf(run.binding);
-  const narrower = all.find((entry2) => claims(entry2, file));
-  return (narrower ?? all.find((entry2) => inPaths(entry2, file)))?.id;
+  return claimingEnvironment(run.binding, file) ?? environmentsOf(run.binding).find((entry2) => inPaths(entry2, file))?.id;
 }
 function outsideRuns(files) {
   return unique(files.filter((file) => file !== "" && !file.startsWith(`${RUNS}/`)));
@@ -8201,46 +8206,63 @@ function halt(run, step) {
 }
 
 // scripts/orchestrate/delivery.ts
-import { posix as posix8 } from "node:path";
+import { posix as posix9 } from "node:path";
+
+// scripts/captures.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { join as join3, posix as posix3 } from "node:path";
+var configured = (value) => value === void 0 || value === "none" || value === "" ? void 0 : value;
+function issuesOf({ issue, entries: entries2 }) {
+  const named = [issue, ...entries2.map((entry2) => entry2.id)].filter((id) => id !== void 0 && id !== "");
+  return [...new Set(named)];
+}
+function listCaptures(cwd, { dir, issues }, selection) {
+  const patterns = issues.map((issue) => `:(glob)**/${posix3.join(dir, issue)}/**/*.png`);
+  if (patterns.length === 0) return [];
+  const listed = git(cwd, ["ls-files", "-z", ...selection, "--", ...patterns]);
+  if (listed.status !== 0) throw new Error(`cannot list the captures: ${listed.stderr.trim()}`);
+  const files = listed.stdout.split("\0").filter((file) => file !== "" && existsSync4(join3(cwd, file)));
+  return [...new Set(files)].sort();
+}
 
 // scripts/orchestrate/final-run.ts
-import { posix as posix7 } from "node:path";
+import { posix as posix8 } from "node:path";
 
 // scripts/orchestrate/commits.ts
 import { mkdirSync as mkdirSync7, rmSync as rmSync5 } from "node:fs";
-import { dirname as dirname3, join as join13 } from "node:path";
+import { dirname as dirname3, join as join14 } from "node:path";
 
 // scripts/orchestrate/launches.ts
 import { mkdirSync as mkdirSync6, statSync as statSync2 } from "node:fs";
-import { dirname as dirname2, join as join12 } from "node:path";
+import { dirname as dirname2, join as join13 } from "node:path";
 
 // scripts/run-state/main.ts
-import { existsSync as existsSync10, mkdirSync as mkdirSync5 } from "node:fs";
-import { join as join11 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync5 } from "node:fs";
+import { join as join12 } from "node:path";
 
 // scripts/run-state/archive.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync2, readdirSync as readdirSync2, renameSync, rmdirSync, rmSync as rmSync2 } from "node:fs";
-import { join as join3 } from "node:path";
+import { existsSync as existsSync5, mkdirSync as mkdirSync2, readdirSync as readdirSync2, renameSync, rmdirSync, rmSync as rmSync2 } from "node:fs";
+import { join as join4 } from "node:path";
 var DONE = "done";
 var KEPT = ["explorations", DONE];
 function checkIssueSegment(issue) {
   if (!isSafeSegment(issue)) throw new Refusal(`issue "${issue}" cannot name a folder of ${RUNS}/${DONE}/`);
 }
 function recordedArchive(cwd) {
-  if (!existsSync4(metricsPath(cwd))) return null;
+  if (!existsSync5(metricsPath(cwd))) return null;
   const issue = recordedIssue(readMetrics(cwd)) ?? "none";
   checkIssueSegment(issue);
   return issue;
 }
 function moveEntries(from, to, names) {
   for (const name of names) {
-    rmSync2(join3(to, name), { recursive: true, force: true });
-    renameSync(join3(from, name), join3(to, name));
+    rmSync2(join4(to, name), { recursive: true, force: true });
+    renameSync(join4(from, name), join4(to, name));
   }
 }
 function archiveRun(cwd, issue) {
-  const directory = join3(cwd, RUNS);
-  const target = join3(directory, DONE, issue);
+  const directory = join4(cwd, RUNS);
+  const target = join4(directory, DONE, issue);
   rmSync2(target, { recursive: true, force: true });
   mkdirSync2(target, { recursive: true });
   moveEntries(
@@ -8251,9 +8273,9 @@ function archiveRun(cwd, issue) {
 }
 function restore([issue = ""], { cwd }) {
   checkIssueSegment(issue);
-  const directory = join3(cwd, RUNS);
-  const source = join3(directory, DONE, issue);
-  if (!existsSync4(source)) throw new Refusal(`no archive of issue ${issue} in ${RUNS}/${DONE}/`);
+  const directory = join4(cwd, RUNS);
+  const source = join4(directory, DONE, issue);
+  if (!existsSync5(source)) throw new Refusal(`no archive of issue ${issue} in ${RUNS}/${DONE}/`);
   const current = recordedArchive(cwd);
   if (current === issue) throw new Refusal(`the current run record already is issue ${issue}`);
   if (current !== null) archiveRun(cwd, current);
@@ -8299,9 +8321,9 @@ function verificationRule(text, tree) {
 
 // scripts/run-state/entry.ts
 import { mkdirSync as mkdirSync3, readdirSync as readdirSync3, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 function nextId(cwd, prefix) {
-  const files = readdirSync3(join4(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+  const files = readdirSync3(join5(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
   const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id) => id?.startsWith(prefix) === true && /^\d+$/.test(id.slice(1))).map((id) => Number(id.slice(1)));
   return `${prefix}${Math.max(0, ...numbers) + 1}`;
 }
@@ -8310,9 +8332,9 @@ function entry(args, { cwd, input }) {
   if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
     throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
   }
-  mkdirSync3(join4(cwd, RUNS), { recursive: true });
+  mkdirSync3(join5(cwd, RUNS), { recursive: true });
   const id = nextId(cwd, ENTRY_PREFIXES[kind]);
-  writeFileSync2(join4(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
+  writeFileSync2(join5(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
 `);
   appendRecordLines(metricsPath(cwd), [entryLine(kind, id)]);
   return { code: 0, stdout: `${id}
@@ -8321,7 +8343,7 @@ function entry(args, { cwd, input }) {
 
 // scripts/run-state/init.ts
 import { mkdirSync as mkdirSync4, readdirSync as readdirSync4, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions", "base", "epic"];
 var IDENTITY_FIXED = { change: "none", lane: "issue" };
 var FLAGS = ["--no-tokens", "--resume"];
@@ -8339,11 +8361,11 @@ function identityValues(args) {
   return values;
 }
 function removeEntries(directory) {
-  for (const file of readdirSync4(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync3(join5(directory, file));
+  for (const file of readdirSync4(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync3(join6(directory, file));
 }
 function clearEarlierRun(cwd) {
   const earlier = recordedArchive(cwd);
-  if (earlier === null) removeEntries(join5(cwd, RUNS));
+  if (earlier === null) removeEntries(join6(cwd, RUNS));
   else archiveRun(cwd, earlier);
 }
 function init(args, { cwd, now }) {
@@ -8353,31 +8375,31 @@ function init(args, { cwd, now }) {
   const branch = currentBranch(cwd);
   if (branch !== null) lines.push(`branch ${branch}`);
   if (!resume) lines.push(`plan start ${stamp(now)}`);
-  const directory = join5(cwd, RUNS);
+  const directory = join6(cwd, RUNS);
   mkdirSync4(directory, { recursive: true });
   if (!resume) clearEarlierRun(cwd);
   writeFileSync3(metricsPath(cwd), `${lines.join("\n")}
 `);
-  if (!args.includes("--no-tokens") && !resume) writeFileSync3(join5(directory, "tokens.md"), "");
+  if (!args.includes("--no-tokens") && !resume) writeFileSync3(join6(directory, "tokens.md"), "");
 }
 
 // scripts/run-state/tree.ts
-import { copyFileSync, existsSync as existsSync5, mkdtempSync, rmSync as rmSync4, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync as existsSync6, mkdtempSync, rmSync as rmSync4, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join6, resolve as resolve4 } from "node:path";
+import { join as join7, resolve as resolve4 } from "node:path";
 function copyIndex(cwd, index) {
   const source = git(cwd, ["rev-parse", "--git-path", "index"]);
   if (source.status !== 0) return;
   const file = resolve4(cwd, source.stdout.trim());
-  if (!existsSync5(file)) return;
+  if (!existsSync6(file)) return;
   const seconds = Number(statSync(file, { bigint: true }).mtimeMs / 1000n);
   copyFileSync(file, index);
   utimesSync(index, seconds, seconds);
 }
 function worktreeTree(cwd) {
-  const directory = mkdtempSync(join6(tmpdir(), "run-state-index-"));
+  const directory = mkdtempSync(join7(tmpdir(), "run-state-index-"));
   try {
-    const index = join6(directory, "index");
+    const index = join7(directory, "index");
     copyIndex(cwd, index);
     const env = { ...process.env, GIT_INDEX_FILE: index };
     const added = git(cwd, ["add", "-A"], env);
@@ -8471,11 +8493,11 @@ function applyOps(metricsText, ops2, { now, cwd }) {
 }
 
 // scripts/run-state/replies.ts
-import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync3, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join7 } from "node:path";
+import { existsSync as existsSync7, readdirSync as readdirSync5, readFileSync as readFileSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join8 } from "node:path";
 function runFile(cwd, path2, label) {
   const file = repositoryPath(cwd, path2);
-  if (!file.startsWith(`${RUNS}/`) || !file.endsWith(".md") || !existsSync6(join7(cwd, file))) {
+  if (!file.startsWith(`${RUNS}/`) || !file.endsWith(".md") || !existsSync7(join8(cwd, file))) {
     throw new Refusal(`${label} "${path2}" is not an existing .md file under ${RUNS}/`);
   }
   return file;
@@ -8492,20 +8514,20 @@ function reply(args, { cwd }) {
   if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
   const report = runFile(cwd, path2, "report");
   const recordFile = recorded ? runFile(cwd, record2, "record") : null;
-  writeStatus(join7(cwd, report), word);
-  if (recordFile !== null) appendRecordLines(join7(cwd, recordFile), [replyLine(report, word)]);
+  writeStatus(join8(cwd, report), word);
+  if (recordFile !== null) appendRecordLines(join8(cwd, recordFile), [replyLine(report, word)]);
   return { code: 0, stdout: "", stderr: "" };
 }
 function unrecordedReply(cwd, launchName, report, word) {
-  const declared = declaredReply(readFileSync3(join7(cwd, RUNS, `launch_${launchName}.md`), "utf8"));
+  const declared = declaredReply(readFileSync3(join8(cwd, RUNS, `launch_${launchName}.md`), "utf8"));
   if (declared?.report !== report) return null;
   const { record: record2 } = declared;
-  if (hasReplyAfterLaunch(readText(join7(cwd, record2)), launchName, replyLine(report, word))) return null;
+  if (hasReplyAfterLaunch(readText(join8(cwd, record2)), launchName, replyLine(report, word))) return null;
   return `${record2} holds no \`${replyLine(report, word)}\` after the last launch of ${launchName}: run the \`Reply:\` command of ${RUNS}/launch_${launchName}.md`;
 }
 function launchNames(cwd) {
-  const directory = join7(cwd, RUNS);
-  const files = existsSync6(directory) ? readdirSync5(directory) : [];
+  const directory = join8(cwd, RUNS);
+  const files = existsSync7(directory) ? readdirSync5(directory) : [];
   return files.flatMap((name) => name.match(/^launch_(.+)\.md$/)?.[1] ?? []);
 }
 function checkReply(args, { cwd }) {
@@ -8519,8 +8541,8 @@ function checkReply(args, { cwd }) {
 
 // scripts/run-state/verification.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
-import { existsSync as existsSync9, readFileSync as readFileSync4, realpathSync } from "node:fs";
-import { isAbsolute, join as join10 } from "node:path";
+import { existsSync as existsSync10, readFileSync as readFileSync4, realpathSync } from "node:fs";
+import { isAbsolute, join as join11 } from "node:path";
 
 // hooks/lib/shell-words.ts
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -8746,18 +8768,18 @@ function commandMatchesTemplate(template2, command) {
 var matchesCommandTemplate = (command, templates) => templates.some((template2) => commandMatchesTemplate(template2, command));
 
 // hooks/lib/unit-dir.ts
-import { existsSync as existsSync7 } from "node:fs";
-import { join as join8, posix as posix3 } from "node:path";
-var matchesAny = (path2, globs) => globs.some((glob) => posix3.matchesGlob(path2, glob));
+import { existsSync as existsSync8 } from "node:fs";
+import { join as join9, posix as posix4 } from "node:path";
+var matchesAny = (path2, globs) => globs.some((glob) => posix4.matchesGlob(path2, glob));
 var hasUnit = (environment2) => environment2.unit !== void 0;
 function pathUnderDir(root, dir, file) {
-  if (existsSync7(join8(root, dir, file))) return file;
-  const prefix = `${posix3.join(dir, "/")}`;
-  return file.startsWith(prefix) && existsSync7(join8(root, file)) ? file.slice(prefix.length) : void 0;
+  if (existsSync8(join9(root, dir, file))) return file;
+  const prefix = `${posix4.join(dir, "/")}`;
+  return file.startsWith(prefix) && existsSync8(join9(root, file)) ? file.slice(prefix.length) : void 0;
 }
 function isUnitTestUnderDir(root, { dir = "", files }, file) {
   const kept = pathUnderDir(root, dir, file);
-  return kept !== void 0 && matchesAny(posix3.join(dir, kept), files);
+  return kept !== void 0 && matchesAny(posix4.join(dir, kept), files);
 }
 var runFilesOf = ({ run_file }, argv) => matchTemplate(run_file, argv)?.files ?? [];
 function candidatesOf(binding, argv) {
@@ -8819,12 +8841,12 @@ function declaredTemplates(binding, kind) {
 var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
 
 // scripts/run-state/unit-paths.ts
-import { existsSync as existsSync8 } from "node:fs";
-import { join as join9 } from "node:path";
+import { existsSync as existsSync9 } from "node:fs";
+import { join as join10 } from "node:path";
 var NOT_RUN = "not run \u2014 no unit test file";
 function hasUnitTestOnDisk(root, { files }) {
   const listed = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout.split("\0");
-  return listed.some((file) => file !== "" && matchesAny(file, files) && existsSync8(join9(root, file)));
+  return listed.some((file) => file !== "" && matchesAny(file, files) && existsSync9(join10(root, file)));
 }
 function wholeRun(root, binding, command) {
   const environments = (binding.environments ?? []).filter(hasUnit);
@@ -8842,7 +8864,7 @@ function keptPath(root, run, file) {
     const path2 = pathUnderDir(root, unit.dir, file);
     if (path2 !== void 0) return { unit, path: path2 };
   }
-  if (existsSync8(join9(root, file))) return void 0;
+  if (existsSync9(join10(root, file))) return void 0;
   throw new Refusal(
     `${file} does not exist, neither under ${dirsOf(run)} nor at the root of the repository: correct the path and run the command once more`
   );
@@ -8852,7 +8874,7 @@ function fileRun(root, run) {
   const dropped = resolved.filter(({ kept: kept2 }) => kept2 === void 0).map(({ file }) => file);
   const notes = dropped.length === 0 ? [] : [`dropped, outside ${dirsOf(run)}: ${dropped.join(", ")}`];
   const kept = resolved.flatMap((item) => item.kept === void 0 ? [] : [item.kept]);
-  const isTest = ({ unit, path: path2 }) => matchesAny(join9(unit.dir, path2), unit.files);
+  const isTest = ({ unit, path: path2 }) => matchesAny(join10(unit.dir, path2), unit.files);
   if (!kept.some(isTest)) return { command: void 0, notes };
   const start = run.argv.findLastIndex((_, index) => run.files.every((file, offset) => run.argv[index + offset] === file));
   const argv = [...run.argv.slice(0, start), ...kept.map(({ path: path2 }) => path2), ...run.argv.slice(start + run.files.length)];
@@ -8872,7 +8894,7 @@ function unitCommand(root, binding, command) {
 // scripts/run-state/verification.ts
 function readBinding(cwd) {
   try {
-    return JSON.parse(readFileSync4(join10(cwd, ".agent-factory", "binding.json"), "utf8"));
+    return JSON.parse(readFileSync4(join11(cwd, ".agent-factory", "binding.json"), "utf8"));
   } catch {
     return {};
   }
@@ -8894,7 +8916,7 @@ function verify(args, { cwd }) {
   if (command === void 0) return { code: 0, stdout: printed([...notes, NOT_RUN]), stderr: "" };
   const ran = spawnSync3("bash", ["-c", command], { cwd, stdio: "inherit" });
   const code = ran.status ?? 1;
-  if (existsSync9(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
+  if (existsSync10(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
   return { code, stdout: printed(notes), stderr: "" };
 }
 function acceptedCommand(cwd, command) {
@@ -8922,7 +8944,7 @@ function acceptedTarget(cwd, file) {
 function verifyAccept(args, { cwd }) {
   const [command, file] = args;
   if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
-  if (!existsSync9(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
+  if (!existsSync10(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
   const version = recordedHarnessVersion(readMetrics(cwd));
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
   const target = acceptedTarget(cwd, file);
@@ -8943,7 +8965,7 @@ function initCommand(args, context) {
 ` };
 }
 function checkRunCommand(_args, { cwd }) {
-  if (!existsSync10(metricsPath(cwd))) return outcome(2, `${METRICS} is missing`);
+  if (!existsSync11(metricsPath(cwd))) return outcome(2, `${METRICS} is missing`);
   const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
   return reason ? outcome(2, reason) : outcome(0);
 }
@@ -8953,7 +8975,7 @@ function checkEndCommand(_args, { cwd }) {
 }
 function recordOps(ops2, { cwd, now }) {
   const added = applyOps(readMetrics(cwd), ops2, { now, cwd });
-  mkdirSync5(join11(cwd, RUNS), { recursive: true });
+  mkdirSync5(join12(cwd, RUNS), { recursive: true });
   appendRecordLines(metricsPath(cwd), added);
   return outcome(0);
 }
@@ -9020,7 +9042,7 @@ var attempts = (run, name) => attemptsOf(record(run), name);
 var replyOf = (run, name, report) => replyWordOf(record(run), name, report);
 function recordLaunch(run, name, attempt) {
   if (run.recordFile === void 0) return ops(run, `launch:${name}:${attempt}`);
-  mkdirSync6(dirname2(join12(run.cwd, run.recordFile)), { recursive: true });
+  mkdirSync6(dirname2(join13(run.cwd, run.recordFile)), { recursive: true });
   append(run, run.recordFile, `${launchLine(name, attempt)}
 `);
 }
@@ -9037,7 +9059,7 @@ function status(run, name, report) {
   const word = replyOf(run, name, report);
   return word === "done" || word === "blocked" ? word : "absent";
 }
-var modifiedAt = (run, path2) => statSync2(join12(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+var modifiedAt = (run, path2) => statSync2(join13(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 var spent = (run, { name, report }) => replyOf(run, name, report) !== void 0 || modifiedAt(run, report) > modifiedAt(run, launchFile(name));
 var failedAgain = (launch) => new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, "early", { failed: launch.name });
 function recordFailure(run, stop) {
@@ -9098,12 +9120,14 @@ function blockStart(run) {
   return gitOut(run, "merge-base", baseRef(run), "HEAD") || recordedHarnessVersion(metrics(run)) || gitOut(run, "rev-list", "--max-parents=0", "HEAD");
 }
 
+// scripts/retry.ts
+var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 // scripts/orchestrate/commits.ts
 var COMMIT_MUTEX = `${RUNS}/commit.lock`;
 var MUTEX_TIMEOUT_MS = 3e4;
 var MUTEX_RETRY_MS = 200;
 var TRAILER = "Agent-Environment";
-var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function acquire(mutex) {
   const deadline = Date.now() + MUTEX_TIMEOUT_MS;
   for (; ; ) {
@@ -9118,7 +9142,7 @@ function acquire(mutex) {
   }
 }
 function withMutex(run, action) {
-  const mutex = join13(run.cwd, COMMIT_MUTEX);
+  const mutex = join14(run.cwd, COMMIT_MUTEX);
   mkdirSync7(dirname3(mutex), { recursive: true });
   acquire(mutex);
   try {
@@ -9336,10 +9360,10 @@ function acceptDeveloper(run, result, acceptance) {
 }
 
 // scripts/orchestrate/plan.ts
-import { posix as posix5 } from "node:path";
+import { posix as posix6 } from "node:path";
 
 // scripts/orchestrate/listed-tests.ts
-import { posix as posix4 } from "node:path";
+import { posix as posix5 } from "node:path";
 
 // scripts/build/harness-environment.ts
 var HARNESS_ENVIRONMENT = {
@@ -9388,7 +9412,7 @@ var testedUnits = (run) => testedEnvironments(run).flatMap((environment2) => {
 var isKindFile = (run, file) => testedEnvironments(run).some((environment2) => underKindGlobs(environment2, file));
 function envOfTest(run, file) {
   if (isKindFile(run, file)) return void 0;
-  const matching = testedEnvironments(run).filter((environment2) => unitTestOf(environment2)?.files.some((glob) => posix4.matchesGlob(file, glob))).map((environment2) => environment2.id);
+  const matching = testedEnvironments(run).filter((environment2) => unitTestOf(environment2)?.files.some((glob) => posix5.matchesGlob(file, glob))).map((environment2) => environment2.id);
   const own = environmentOfFile(run, file);
   return own !== void 0 && matching.includes(own) ? own : matching[0];
 }
@@ -9409,7 +9433,7 @@ function answeredTests(run) {
   const items = itemsOf(section ?? "");
   if (items.length === 0) return inReview(run) ? [] : refuse('it has no ## Tests section naming the affected test files or "None \u2014 <reason>"');
   if (/^None\b/.test(items[0])) return /^None\s*[—–:-]+\s*\S/.test(items[0]) ? [] : refuse('None needs a reason: "None \u2014 <reason>"');
-  const files = items.map((file) => posix4.normalize(file));
+  const files = items.map((file) => posix5.normalize(file));
   for (const file of files) checkListed(run, file);
   return files;
 }
@@ -9441,7 +9465,7 @@ function checkEnvPlan(entry2, env, known) {
     if (!RISKS.includes(batch.risk)) refuse2(`risk "${batch.risk}" of entry ${entry2.id} is not one of ${RISKS.join("|")}`);
   }
 }
-var isRepositoryFile = (run, file) => typeof file === "string" && !posix5.isAbsolute(file) && !file.startsWith("../") && posix5.normalize(file) === file && has(run, file);
+var isRepositoryFile = (run, file) => typeof file === "string" && !posix6.isAbsolute(file) && !file.startsWith("../") && posix6.normalize(file) === file && has(run, file);
 function checkProtectedTests(run, entry2, { protectedTests = [] }) {
   const where = `protectedTests of entry ${entry2.id}`;
   if (!Array.isArray(protectedTests)) refuse2(`${where} is not a list of files`);
@@ -9509,7 +9533,7 @@ function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
 }
 
 // scripts/orchestrate/coverage.ts
-import { posix as posix6 } from "node:path";
+import { posix as posix7 } from "node:path";
 function gateCommandsRun(run) {
   const lines = new RegExp(`^verify gate (?:PASS|FAIL) ${worktreeTree(run.cwd)} (.+)$`, "gm");
   return [...metrics(run).matchAll(lines)].map((match) => match[1]);
@@ -9525,7 +9549,7 @@ function isCovered(run, file, commands, harnessTestReplaces) {
     if (owner !== void 0 && owner.id !== env && (owner.unit.dir ?? unit.dir) !== void 0) return false;
     const argv = singleSimpleCommand(command);
     const files = argv && matchTemplate(unit.run_file, argv)?.files;
-    return files?.some((given) => posix6.join(unit.dir ?? "", given) === file) === true;
+    return files?.some((given) => posix7.join(unit.dir ?? "", given) === file) === true;
   });
 }
 var isChecked = (run, number) => accepted(run, `tests_run${number}_ok`) || accepted(run, `tests_run${number}_missing`);
@@ -9727,8 +9751,14 @@ function verifyWithRetry(run, envs, label) {
 }
 
 // scripts/orchestrate/final-run.ts
-function kindFiles(run, files) {
-  return testKinds(run.binding).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix7.matchesGlob(file, glob))));
+var sessionless = (kind) => kind.in_session === false;
+function kindFiles(run, files, selected = sessionless) {
+  return testKinds(run.binding).filter(selected).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix8.matchesGlob(file, glob))));
+}
+var publishesCaptures = (run) => configured(run.binding.ci.ui_evidence?.branch) !== void 0;
+function captureFiles(run, files) {
+  if (!publishesCaptures(run)) return [];
+  return unique(kindFiles(run, files, (kind) => kind.captures === true));
 }
 function chosenFiles(run, answer) {
   return read(run, answer).split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && line !== "None" && has(run, line));
@@ -9910,8 +9940,8 @@ var developerReports = (run) => list("Developer reports", devReports(run));
 
 // scripts/orchestrate/panel-scope.ts
 import { createHash } from "node:crypto";
-import { existsSync as existsSync11, readFileSync as readFileSync5 } from "node:fs";
-import { join as join14 } from "node:path";
+import { existsSync as existsSync12, readFileSync as readFileSync5 } from "node:fs";
+import { join as join15 } from "node:path";
 var ARTBOARDS_PER_GROUP = 6;
 function designGroups(run, change, envs) {
   const total = Math.ceil(boardCount(run, change) / ARTBOARDS_PER_GROUP);
@@ -9926,8 +9956,8 @@ function captureChanged(run, report) {
   const sums = [...read(run, report).matchAll(/^([0-9a-f]{64})\s+\*?(\S+)/gm)];
   if (sums.length === 0) return true;
   return sums.some(([, sum, path2]) => {
-    const file = join14(run.cwd, path2);
-    return !existsSync11(file) || createHash("sha256").update(readFileSync5(file)).digest("hex") !== sum;
+    const file = join15(run.cwd, path2);
+    return !existsSync12(file) || createHash("sha256").update(readFileSync5(file)).digest("hex") !== sum;
   });
 }
 function detectedEnvironments(run) {
@@ -10211,8 +10241,10 @@ function unstackBranch(run, blocker, merged) {
   ops(run, `base=${base}`);
   return ref;
 }
+var delivererReport = (turn) => `${RUNS}/deliver_none${turn === 1 ? "" : `-r${turn}`}.md`;
+var finalReport = (final) => `${RUNS}/verify_none_${final}.md`;
 function delivererLaunch(run, name, turn) {
-  const report = `${RUNS}/deliver_none${turn === 1 ? "" : `-r${turn}`}.md`;
+  const report = delivererReport(turn);
   return {
     role: "deliverer",
     name,
@@ -10226,8 +10258,9 @@ function delivererLaunch(run, name, turn) {
   };
 }
 function finalFiles(run) {
-  const files = kindFiles(run, unique(run.files));
-  if (!hasSessionlessKinds(run)) return unique(files);
+  const block2 = unique(run.files);
+  const files = unique([...kindFiles(run, block2), ...captureFiles(run, block2)]);
+  if (!hasSessionlessKinds(run)) return files;
   const answer = answerFile("final");
   if (!has(run, answer))
     halt(run, {
@@ -10237,10 +10270,10 @@ function finalFiles(run) {
     });
   return unique([...files, ...chosenFiles(run, answer)]);
 }
-function finalLaunch2(run, report, listed) {
+function finalLaunch2(run, { name, report }, listed) {
   return {
     role: "verify-runner",
-    name: "final1",
+    name,
     report,
     text: () => {
       const environments = requiredPlan(run).environments;
@@ -10253,23 +10286,49 @@ function finalLaunch2(run, report, listed) {
     }
   };
 }
-function deliverLaunches(run, name, turn) {
+function clearCaptures(run, name, listed) {
+  const cleared = `${name}_captures`;
+  if (captureFiles(run, listed).length === 0 || accepted(run, cleared)) return;
+  const issues = issuesOf(requiredPlan(run));
+  const dir = run.binding.tests.ui_evidence_dir;
+  if (dir) for (const file of listCaptures(run.cwd, { dir, issues }, ["--others", "--ignored", "--exclude-standard"])) remove(run, file);
+  accept(run, cleared);
+}
+var HANDED_BACK_FINAL_RUN = /^\s*-\s*\W*(?:kind:\s*)?final-run\b/m;
+function tookOverFinalRun(run, turn) {
+  const report = delivererReport(turn);
+  return status(run, deliverName(turn), report) === "done" || HANDED_BACK_FINAL_RUN.test(sectionOf(read(run, report), "Handback"));
+}
+function unresolvedFirstReport(run, turn) {
+  const first = finalReport("final1");
+  if (!run.finalRun?.includes(first)) return [];
+  const earlier = Array.from({ length: turn - 1 }, (_, index) => index + 1);
+  return earlier.some((previous) => tookOverFinalRun(run, previous)) ? [] : [first];
+}
+function deliverLaunches(run, state, name) {
+  const turn = state.delivery;
   const deliverer = delivererLaunch(run, name, turn);
   const listed = finalFiles(run);
   const skippedBefore = run.finalRun?.startsWith(SKIPPED_PREFIX) === true;
   if (listed.length === 0) run.finalRun = skippedFinalRun(run);
-  if (listed.length === 0 || turn > 1 && !skippedBefore) return { deliverer, launches: [deliverer] };
-  const report = `${RUNS}/verify_none_final1.md`;
-  run.finalRun = `running \u2014 ${report}`;
-  return { deliverer, launches: [deliverer, finalLaunch2(run, report, listed)] };
+  const again = turn > 1 && !skippedBefore;
+  const recaptured = state.fixedAfterDelivery ? captureFiles(run, unique(run.files)) : [];
+  const files = again ? recaptured : listed;
+  if (files.length === 0) return { deliverer, launches: [deliverer] };
+  const final = `final1${again ? `-r${turn}` : ""}`;
+  const report = finalReport(final);
+  clearCaptures(run, final, files);
+  run.finalRun = `running \u2014 ${[...again ? unresolvedFirstReport(run, turn) : [], report].join(", ")}`;
+  return { deliverer, launches: [deliverer, finalLaunch2(run, { name: final, report }, files)] };
 }
-function launchDelivery(run, state, turn) {
+function launchDelivery(run, state) {
+  const turn = state.delivery;
   const name = deliverName(turn);
   if (turn === 1 && attempts(run, name) === 0) {
     updateBase(run);
     once(run, /^deliver start /m, "deliver:start");
   }
-  const { deliverer, launches } = deliverLaunches(run, name, turn);
+  const { deliverer, launches } = deliverLaunches(run, state, name);
   const delivered = status(run, deliverer.name, deliverer.report);
   const [, final] = launches;
   if (!isAnswered(run, turn)) writeResult(run, { stop: state.stop, end: state.end });
@@ -10295,15 +10354,16 @@ function requireAnswer(run, turn, { report, delivered }) {
 }
 function deliver(run, state) {
   const turn = state.delivery;
-  const launched = launchDelivery(run, state, turn);
+  const launched = launchDelivery(run, state);
   const answer = requireAnswer(run, turn, launched);
   state.delivery += 1;
   run.afterApproval = true;
-  if (/^Relaunch\b/m.test(read(run, answer))) return;
+  state.fixedAfterDelivery = !/^Relaunch\b/m.test(read(run, answer));
+  if (!state.fixedAfterDelivery) return;
   const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
   const done = fixRound(run, fix);
   const excluded = run.binding.ci.review_excluded_paths ?? [];
-  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix8.matchesGlob(file, glob)));
+  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix9.matchesGlob(file, glob)));
   if (state.end !== "approved" || reviewable.length === 0) return;
   if (!accepted(run, `${fix.label}_summary`)) {
     remove(run, SUMMARY);
@@ -10510,7 +10570,7 @@ function panelRound(run, change, round, base) {
 }
 
 // scripts/orchestrate/red.ts
-import { posix as posix9 } from "node:path";
+import { posix as posix10 } from "node:path";
 var HARNESS_TESTS = "**/*.test.mjs";
 function redArguments(args) {
   const [env, ...rest] = args;
@@ -10519,7 +10579,7 @@ function redArguments(args) {
   for (const arg of rest) {
     if (Object.hasOwn(paths, arg)) current = paths[arg];
     else if (current === void 0) throw new Refusal(`unknown argument "${arg}"`);
-    else current.push(posix9.normalize(arg));
+    else current.push(posix10.normalize(arg));
   }
   if (!env || paths["--red"].length === 0) throw new Refusal("red needs <env> --contract <file>\u2026 --red <file>\u2026");
   return { env, contract: paths["--contract"], tests: paths["--red"] };
@@ -10544,7 +10604,7 @@ function checkPaths(run, env, paths, tests) {
   const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
   if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(", ")}`);
   const globs = unitGlobs(run, env);
-  const wrong = tests.filter((path2) => !globs.some((glob) => posix9.matchesGlob(path2, glob)));
+  const wrong = tests.filter((path2) => !globs.some((glob) => posix10.matchesGlob(path2, glob)));
   if (wrong.length > 0) throw new Refusal(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
 }
 function commitRed(run, { env, contract, tests }) {

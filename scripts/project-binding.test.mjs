@@ -4077,3 +4077,81 @@ describe('migrateRenamedSlots', () => {
 		assert.equal(readFileSync(slotAt(root, 'reviewer.md'), 'utf8'), 'r\n');
 	});
 });
+
+describe('the retired keys of the CI publish path', () => {
+	const KEYS = ['ci.names.publish_ui_evidence', 'ci.ui_evidence.burn_in_artifact'];
+	const BINDING = [
+		'ci:',
+		'  names:',
+		'    publish_ui_evidence: Publish UI Evidence',
+		'  ui_evidence:',
+		'    branch: ui-evidence',
+		'    burn_in_artifact: none',
+		'',
+	].join('\n');
+
+	for (const key of KEYS) {
+		test(`should retire ${key} as a decision when update migrates a binding`, () => {
+			const retired = projectBindingModule.RETIRED_KEYS.find((entry) => entry.key === key);
+
+			assert.equal(retired?.decide, true);
+		});
+	}
+
+	test('should remove both keys, keep the evidence branch and mark each change to decide when a binding holds them', () => {
+		const { text, changes } = projectBindingModule.migrateBindingText(BINDING, 'reports: {}\n');
+
+		assert.equal(parseYaml(text).ci.names?.publish_ui_evidence, undefined);
+		assert.equal(parseYaml(text).ci.ui_evidence.burn_in_artifact, undefined);
+		assert.equal(parseYaml(text).ci.ui_evidence.branch, 'ui-evidence');
+		for (const key of KEYS)
+			assert.ok(
+				changes.some((change) => change.startsWith(`removed ${key}`) && change.includes('to decide')),
+				JSON.stringify(changes),
+			);
+	});
+
+	test('should say to delete the own publish job and how to keep publication off when the publish job name is retired', () => {
+		const hint = projectBindingModule.retiredKeyHint('ci.names.publish_ui_evidence');
+
+		assert.match(hint ?? '', /delete/);
+		assert.match(hint ?? '', /cleanup/);
+		assert.ok(hint?.includes('ci.ui_evidence.branch: none'), hint);
+	});
+
+	for (const template of [
+		['templates', 'project'],
+		['evals', 'fixture'],
+		['evals', 'cases', 'C12', 'seed'],
+	]) {
+		test(`should hold neither key in the binding of ${template.join('/')}`, () => {
+			const binding = parseYaml(readFileSync(join(PACKAGE_DIR, ...template, 'harness', 'project.yaml'), 'utf8'));
+
+			assert.deepEqual([binding.ci.names.publish_ui_evidence, binding.ci.ui_evidence.burn_in_artifact], [undefined, undefined]);
+		});
+	}
+});
+
+describe('the captures answer of an environment ui', () => {
+	const withCaptures = (value) => {
+		const binding = declaredBinding();
+		environmentById(binding, 'web').ui.captures = value;
+		return binding;
+	};
+
+	for (const value of [true, false]) {
+		test(`should accept ui.captures when it is ${value}`, () => {
+			assert.deepEqual(
+				outcome(() => validateProjectBinding(withCaptures(value))),
+				{ value: undefined },
+			);
+		});
+	}
+
+	test('should reject ui.captures naming its type when it is not a boolean', () => {
+		const message = failureMessage(() => validateProjectBinding(withCaptures('no')));
+
+		assert.ok(message.includes('environments[web].ui.captures'), message);
+		assert.match(message, /boolean/);
+	});
+});
