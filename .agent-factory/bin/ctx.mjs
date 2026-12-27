@@ -8454,7 +8454,7 @@ function testFilesOf(root, file) {
 }
 function consumersSection(root, file) {
   const target = repositoryFile(root, file, root);
-  closeSync(openSync(path7.join(root, target)));
+  closeSync(openSync(path7.join(root, target), "r"));
   return section("## consumers", consumerLines(root, target));
 }
 function fileContext(root, values) {

@@ -10924,7 +10924,7 @@ function repositoryFile(root, file, base) {
 }
 function consumersSection(root, file) {
   const target = repositoryFile(root, file, root);
-  closeSync(openSync(path5.join(root, target)));
+  closeSync(openSync(path5.join(root, target), "r"));
   return section("## consumers", consumerLines(root, target));
 }
 

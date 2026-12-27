@@ -54,7 +54,7 @@ function testFilesOf(root: string, file: string) {
 
 export function consumersSection(root: string, file: string): Section {
 	const target = repositoryFile(root, file, root);
-	closeSync(openSync(path.join(root, target)));
+	closeSync(openSync(path.join(root, target), 'r'));
 	return section('## consumers', consumerLines(root, target));
 }
 
