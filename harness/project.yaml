@@ -84,7 +84,7 @@ tests:
     dist_packages: []
     harness_build: pnpm harness:build
     harness_check: pnpm harness:check
-    harness_test: pnpm test
+    harness_test: '{{project:environments.core.tests.unit.run}}'
     harness: '{{project:tests.verification.harness_build}} && {{project:tests.verification.harness_check}} && {{project:tests.verification.harness_test}}'
 
 migrations:

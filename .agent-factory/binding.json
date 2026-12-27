@@ -72,7 +72,7 @@
 		"name": "Linear"
 	},
 	"harness_checks": [
-		"pnpm harness:build && pnpm harness:check && pnpm test",
+		"pnpm harness:build && pnpm harness:check && NODE_OPTIONS=--test-shard=4/4 pnpm test",
 		"pnpm biome lint harness scripts",
 		"pnpm harness:build && pnpm harness:check"
 	],

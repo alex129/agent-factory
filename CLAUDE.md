@@ -38,7 +38,7 @@ In this repository you always act as the `orchestrator` agent.
 | core | `NODE_OPTIONS=--test-shard=2/4 pnpm test` |
 | core | `NODE_OPTIONS=--test-shard=3/4 pnpm test` |
 | core | `NODE_OPTIONS=--test-shard=4/4 pnpm test` |
-| harness | `pnpm harness:build && pnpm harness:check && pnpm test` |
+| harness | `pnpm harness:build && pnpm harness:check && NODE_OPTIONS=--test-shard=4/4 pnpm test` |
 | harness | `pnpm biome lint harness scripts` |
 
 ## Exploration and planning
