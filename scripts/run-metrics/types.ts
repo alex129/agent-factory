@@ -129,11 +129,32 @@ export interface RunOutcome extends RunIdentity {
 	counts: Record<string, number>;
 }
 
+export interface RefsRecord {
+	form: 'symbols' | 'changed';
+	symbols: number;
+	references: number;
+	newFiles: number;
+	empty: number;
+	ms: number;
+	ok: boolean;
+}
+
+export interface LspTotals {
+	calls: number;
+	failed: number;
+	symbols: number;
+	references: number;
+	newFiles: number;
+	empty: number;
+	ms: number;
+}
+
 export interface RunMetricsBlock extends RunOutcome {
 	v: number;
 	rounds: Round[];
 	diff: DiffCounts | null;
 	tokens: TokenSummary;
+	lsp?: LspTotals;
 	nullReasons: Record<string, string>;
 }
 
@@ -142,6 +163,7 @@ export interface BlockInputs {
 	events: JsonRecord[] | null;
 	sessionLog: string | null;
 	codex: boolean;
+	refsLog?: string | null;
 }
 
 export interface PullRequest {

@@ -20,6 +20,7 @@ export type Binding = {
 	telemetry: { events_log: string };
 	migrations?: { folder?: string; lock_file?: string };
 	graph?: unknown;
+	lsp?: unknown;
 	reports?: { sections?: { rollback?: string } };
 };
 

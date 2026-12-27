@@ -7758,6 +7758,7 @@ var BINDING_SCHEMA = shape({
       covers: optional(STRING)
     })
   ),
+  lsp: optional(strictShape({ languages: { type: "list", of: { type: "string", nonEmpty: true }, nonEmpty: true } })),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -10626,11 +10627,15 @@ locked ${tests.join(", ")} in ${lock}`;
   });
 }
 
+// scripts/refs/text.ts
+var oneLine = (text) => text.trim().replace(/\s*[\r\n]+\s*/g, " ");
+
 // scripts/orchestrate/blast.ts
 var BLAST_HEADING = "## Location knowledge (step 7.8)";
 var CONSUMERS_HEADING = "## consumers";
 var UNASKED = "blast_unasked";
 var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
+var NO_REFERENCES = { text: "", files: [] };
 function consumersOf(run, file) {
   if (!has(run, file)) return { file, text: `${file}: deleted`, failed: false, files: [] };
   const result = tool(run, ["./ctx.mjs", "./context/ctx.ts"], ["--file", file, "--consumers"]);
@@ -10646,19 +10651,26 @@ function withoutGenerated(run, files) {
   const generated = new Set(fields.filter((_, index) => index % 3 === 0 && ["set", "true"].includes(fields[index + 2])));
   return files.filter((file) => !generated.has(file));
 }
-function writeConsumerTests(run, consumers) {
+function referencesSince(run, base) {
+  if (run.binding.lsp === void 0) return NO_REFERENCES;
+  const result = tool(run, ["./refs.mjs", "./refs.ts"], ["--changed", base, "--json"]);
+  if (result.status === 0) return JSON.parse(result.stdout);
+  return { text: `LSP unavailable: ${oneLine(result.stderr.replace(/^refs: /, ""))}`, files: [] };
+}
+var usersOf = (consumers, references) => unique([...consumers.flatMap((consumer) => consumer.files), ...references.files]);
+function writeConsumerTests(run, users) {
   if (has(run, BLAST_TESTS)) return;
-  const files = unique(consumers.flatMap((consumer) => consumer.files));
-  const tests = files.filter((file) => envOfTest(run, file) !== void 0 && has(run, file));
+  const tests = users.filter((file) => envOfTest(run, file) !== void 0 && has(run, file));
   write(run, BLAST_TESTS, tests.map((file) => `${file}
 `).join(""));
 }
-function appendConsumers(run, digests, consumers) {
+function appendConsumers(run, digests, consumers, references) {
   if (digests.length === 0) return;
   const body = [
     BLAST_HEADING,
     "Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.",
-    ...consumers.length === 0 ? ["N/A \u2014 the block changes no code"] : consumers.map((consumer) => consumer.text)
+    ...consumers.length === 0 ? ["N/A \u2014 the block changes no code"] : consumers.map((consumer) => consumer.text),
+    ...references.text === "" ? [] : [references.text]
   ].join("\n");
   for (const digest of digests) append(run, digest, `
 ${body}
@@ -10677,11 +10689,11 @@ function removesCode(run, base, changed) {
 function isOutsideUse(run, file) {
   return has(run, file) && environmentOfFile(run, file) !== void 0 && envOfTest(run, file) === void 0 && !isKindFile(run, file);
 }
-function needsAnswer(run, base, changedFiles, consumers) {
+function needsAnswer(run, base, changedFiles, { consumers, users }) {
   const changed = consumers.map((consumer) => consumer.file);
   if (!changed.some((file) => environmentOfFile(run, file) !== void 0)) return false;
   if (run.binding.graph !== void 0 || consumers.some((consumer) => consumer.failed)) return true;
-  const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changedFiles.includes(file));
+  const outside = users.filter((file) => !changedFiles.includes(file));
   return outside.some((file) => isOutsideUse(run, file)) || removesCode(run, base, changed);
 }
 function blastRadius(run) {
@@ -10691,10 +10703,12 @@ function blastRadius(run) {
   const base = blockStart(run);
   const changedFiles = changedSince(run, base);
   const consumers = withoutGenerated(run, changedFiles).map((file) => consumersOf(run, file));
-  writeConsumerTests(run, consumers);
-  appendConsumers(run, digests, consumers);
+  const references = referencesSince(run, base);
+  const users = usersOf(consumers, references);
+  writeConsumerTests(run, users);
+  appendConsumers(run, digests, consumers, references);
   if (!undecided) return;
-  if (!needsAnswer(run, base, changedFiles, consumers)) return accept(run, UNASKED);
+  if (!needsAnswer(run, base, changedFiles, { consumers, users })) return accept(run, UNASKED);
   halt(run, {
     id: "blast-radius",
     title: `complete the blast radius in every digest, then write ${answerFile("blast")} with its ## Tests section`,
