@@ -118,7 +118,7 @@ Convention changes: <path>[, <path>]   (only when a task edits a protected path:
 
 ### Verify
 - <commands that prove it, e.g. the quick checks of the environment's row of Environment Config>
-- <for a harness change, `pnpm harness:build && pnpm harness:check && pnpm test`>
+- <for a harness change, `pnpm harness:build && pnpm harness:check && NODE_OPTIONS=--test-shard=4/4 pnpm test`>
 
 ### Evidence
 - <searches the design rests on>
