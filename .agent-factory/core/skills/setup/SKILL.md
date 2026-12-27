@@ -80,7 +80,7 @@ Show one numbered summary with a line per fact or group you will write or keep:
 
 - the product, its description and the report language;
 - the tracker (name, team, issue prefix, branch prefix, project, connection result and connector, labels, states, tools);
-- each environment, with its paths, state (new or half-built), test command, quick checks, whether it has a UI and whether its changes get the security review;
+- each environment, with its paths, state (new or half-built), test command, quick checks, whether it has a UI (and its question 10 answer, UI evidence yes or no, when asked) and whether its changes get the security review;
 - the test types and their runners, the templates, the graph, the LSP languages (with the `uvx` warning and the environments of question 9), the forge CLI, the base branch, the pre-commit formatter, the lint command, `product.per_developer_connectors`, `toolchain.package_manager` and `toolchain.unit_test_runner`;
 - the exclusion of `.agent-factory/` in each linter and formatter config, with the file;
 - the cleanup of the old harness, already done by `init`: one numbered point showing the `## Done` and `## To decide` sections of `.agent-factory/previous/harness-cleanup.md`, or «no old harness» when that file is missing.
