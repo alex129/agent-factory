@@ -5,13 +5,13 @@ import { consumerLines, importingFiles } from './ctx-consumers.ts';
 import { conventionsSections, environmentOf } from './ctx-conventions.ts';
 import { trackedAndUntrackedFiles } from './ctx-git.ts';
 import { type Arguments, CONSUMERS_OPTION, CONVENTIONS_OPTION, FILE_OPTION, LINES_OPTION, TESTS_OPTION, UsageError } from './ctx-options.ts';
-import { fileStem, isFile, section, textLines, uniqueSorted } from './ctx-text.ts';
+import { fileStem, isFile, type Section, section, textLines, uniqueSorted } from './ctx-text.ts';
 
 const LINE_RANGE = /^(\d+)-(\d+)$/;
 const TEST_FILE_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
 
-function repositoryFile(root: string, file: string) {
-	const absolute = path.resolve(process.cwd(), file);
+function repositoryFile(root: string, file: string, base: string) {
+	const absolute = path.resolve(base, file);
 	const relative = path.relative(root, absolute);
 	if (relative.startsWith('..') || path.isAbsolute(relative)) throw new UsageError(`${file} is outside the repository`);
 	if (!isFile(absolute)) throw new UsageError(`${file} is not a file`);
@@ -52,13 +52,17 @@ function testFilesOf(root: string, file: string) {
 	return uniqueSorted([...sameFolderTests, ...importingTests]);
 }
 
+export function consumersSection(root: string, file: string): Section {
+	return section('## consumers', consumerLines(root, repositoryFile(root, file, root)));
+}
+
 export function fileContext(root: string, values: Arguments) {
-	const file = repositoryFile(root, values.get(FILE_OPTION) as string);
+	const file = repositoryFile(root, values.get(FILE_OPTION) as string, process.cwd());
 	const range = lineRangeOf(values.get(LINES_OPTION) as string | undefined);
 	const environment = values.has(CONVENTIONS_OPTION) ? environmentOf(root, values.get(CONVENTIONS_OPTION) as string) : null;
 	const sections = [fileSection(root, file, range)];
 	if (values.has(TESTS_OPTION)) sections.push(section('## tests', testFilesOf(root, file)));
-	if (values.has(CONSUMERS_OPTION)) sections.push(section('## consumers', consumerLines(root, file)));
+	if (values.has(CONSUMERS_OPTION)) sections.push(consumersSection(root, file));
 	if (environment !== null) sections.push(...conventionsSections(root, environment, file));
 	return sections;
 }
