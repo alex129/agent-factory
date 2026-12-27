@@ -41,7 +41,13 @@ async function answerOf({ root, binding, languages, question, context }: Call): 
 async function answerAndRecord(call: Call) {
 	const { root, question, context } = call;
 	const started = Date.now();
-	const record = (results: Answered['results'], ok: boolean) => recordCall(root, { form: question.form, results, ms: Date.now() - started, ok });
+	const record = (results: Answered['results'], ok: boolean) => {
+		try {
+			recordCall(root, { form: question.form, results, ms: Date.now() - started, ok });
+		} catch {
+			return;
+		}
+	};
 	let answered: Answered;
 	try {
 		answered = await answerOf(call);

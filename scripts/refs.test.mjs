@@ -499,6 +499,39 @@ describe('refs and the language server', () => {
 		assert.doesNotMatch(cause, /Traceback/);
 	});
 
+	for (const level of ['DEBUG', 'INFO', 'WARNING']) {
+		test(`should leave a ${level} log line out of the cause`, async () => {
+			const stderr = `hint: no network\n${level} 2026-01-01 serena.agent - shutting down\n`;
+
+			const result = await refs(project(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+			assert.match(oneLineCause(result), /: hint: no network$/);
+		});
+	}
+
+	for (const line of ['cannot read INFO file', 'INFOBASE is missing']) {
+		test(`should name the last line "${line}" as the cause, since it is no log line`, async () => {
+			const stderr = `hint: no network\n${line}\n`;
+
+			const result = await refs(project(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+			assert.match(oneLineCause(result), new RegExp(`: ${line}$`));
+		});
+	}
+
+	for (const [raised, after] of [
+		['Exception: gopls is not installed', 'shutting down'],
+		['ValueError: bad key', 'Error while closing'],
+	]) {
+		test(`should name "${raised}" as the cause when "${after}" follows it`, async () => {
+			const stderr = `${raised}\n${after}\n`;
+
+			const result = await refs(project(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+			assert.match(oneLineCause(result), new RegExp(`: ${raised}$`));
+		});
+	}
+
 	test('should leave the instruction of the server out of the cause when it exits at startup', async () => {
 		const stderr = 'Exception: gopls is not installed IMPORTANT: Stop, do not attempt workarounds.\n';
 
@@ -660,14 +693,44 @@ describe('the record of each call', () => {
 		);
 	});
 
-	test('should print the answer even when the record cannot be written', async () => {
+	const unwritableProject = () => {
 		const root = project();
 		mkdirSync(join(root, RECORD));
+		return root;
+	};
+
+	test('should exit 0 with the answer when the record cannot be written', async () => {
+		const root = unwritableProject();
+		change(root, 12, '\treturn 30;');
+		const stub = createLspStub({ ...REPO_SYMBOLS, references: { [`${REPO}#free`]: { [USE]: [1] } } });
+
+		const result = await refs(root, stub, ['--changed', 'HEAD', '--json']);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(sectionOf(JSON.parse(result.stdout).text, REPO, 'free'), [`${USE}:1`]);
+	});
+
+	test('should exit 0 with the answer when the import search of the record fails', () => {
+		const root = project();
+		const shim = createTempDir('af-git-shim');
+		const git = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+		const script = `#!/bin/sh\ncase " $* " in *" grep "*) exit 2 ;; esac\nexec '${git}' "$@"\n`;
+		writeFileSync(join(shim, 'git'), script, { mode: 0o755 });
 		const stub = createLspStub({ references: { [`${REPO}#free`]: { [USE]: [1] } } });
+		const env = { ...process.env, ...stub.env, PATH: `${shim}:${process.env.PATH}` };
 
-		const result = await refs(root, stub, [`${REPO}#free`]);
+		const result = spawnSync(process.execPath, [join(PACKAGE_DIR, 'scripts', 'refs.ts'), `${REPO}#free`], { cwd: root, env, encoding: 'utf8' });
 
+		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(sectionOf(result.stdout, REPO, 'free'), [`${USE}:1`]);
+	});
+
+	test('should keep the cause of a failed call when the record cannot be written', async () => {
+		const stderr = 'ValueError: bad key\n';
+
+		const result = await refs(unwritableProject(), createLspStub({ mode: 'die', stderr }), [`${REPO}#free`]);
+
+		assert.match(oneLineCause(result), /: ValueError: bad key$/);
 	});
 
 	test('should search the importing files once for all the symbols of one file', () => {

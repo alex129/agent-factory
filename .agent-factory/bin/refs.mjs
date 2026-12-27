@@ -26283,7 +26283,13 @@ async function answerOf({ root, binding, languages, question, context }) {
 async function answerAndRecord(call) {
   const { root, question, context } = call;
   const started = Date.now();
-  const record2 = (results, ok) => recordCall(root, { form: question.form, results, ms: Date.now() - started, ok });
+  const record2 = (results, ok) => {
+    try {
+      recordCall(root, { form: question.form, results, ms: Date.now() - started, ok });
+    } catch {
+      return;
+    }
+  };
   let answered;
   try {
     answered = await answerOf(call);

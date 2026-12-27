@@ -28,7 +28,7 @@ const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: 
 const answer = (text, isError = false) => ({ content: [{ type: 'text', text }], isError });
 
 const around = (line) =>
-	`  ...${String(line - 2).padStart(4)}:${scenario.before ?? 'before'}\n >${String(line - 1).padStart(4)}:used();\n  ...${String(line).padStart(4)}:after`;
+	`  ...${String(line - 2).padStart(4)}:${scenario.before ?? 'before'}\n  >${String(line - 1).padStart(4)}:used();\n  ...${String(line).padStart(4)}:after`;
 
 function referencesOf(uses) {
 	return Object.fromEntries(
