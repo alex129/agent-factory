@@ -78,7 +78,7 @@ function publish(cwd: string, options: Options): string {
 		return 'n/a — no UI change';
 	}
 	const existing = commentOf(hub, pr, marker);
-	pushEvidence(cwd, { branch, pr, sha, captures, openPulls: hub.openPulls });
+	pushEvidence(cwd, { branch, pr, sha, captures, pages: [], openPulls: hub.openPulls });
 	const groups = groupByEnvironment(binding, captures);
 	const body = commentBody(marker, { forgeUrl, repo, branch, pr, sha }, groups);
 	const comment = writeComment(hub, { pr, marker, body, existing });

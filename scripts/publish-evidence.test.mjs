@@ -37,7 +37,16 @@ const print = (value) => {
 	const lines = option('--jq') === '.[] | @json' && Array.isArray(value) ? value.map((item) => JSON.stringify(item)) : [JSON.stringify(value)];
 	process.stdout.write(lines.join('\\n') + (lines.length ? '\\n' : ''));
 };
-const failure = (state.failures || []).find((item) => item.method === method && item.times > 0);
+const route = path.replace('repos/${REPO}/', '').split('?')[0];
+const failure = (state.failures || []).find(
+	(item) => item.method === method && item.times > 0 && (!item.route || route.startsWith(item.route)),
+);
+const store = (text) => {
+	if (state.stored === 'footer') return text + '\\n\\nposted by a bot';
+	if (state.stored === 'crlf') return text.split('\\n').join('\\r\\n');
+	if (state.stored === 'altered') return text.split('https://').join('https://proxy.invalid/?u=');
+	return text;
+};
 if (failure) {
 	failure.times -= 1;
 	if (failure.applies) state.comments.push({ id: 100 + state.comments.length, body, html_url: 'u' });
@@ -50,7 +59,6 @@ if (state.failing) {
 	process.stderr.write('gh: HTTP 500\\n');
 	process.exit(1);
 }
-const route = path.replace('repos/${REPO}/', '').split('?')[0];
 const pull = (number) => ({
 	number: Number(number),
 	state: state.pulls[number].state,
@@ -68,12 +76,14 @@ else if (/^issues\\/\\d+\\/comments$/.test(route) && method === 'GET' && state.c
 else if (/^issues\\/\\d+\\/comments$/.test(route) && method === 'POST') {
 	const id = 100 + state.comments.length;
 	const created = { id, body, html_url: 'https://github.com/${REPO}/pull/7#issuecomment-' + id };
-	state.comments.push(created);
+	state.comments.push({ ...created, body: store(body) });
 	print(created);
+} else if (comment && method === 'GET') {
+	print(state.comments.find((item) => item.id === Number(comment[1])));
 } else if (comment && method === 'PATCH') {
 	const edited = state.comments.find((item) => item.id === Number(comment[1]));
-	edited.body = body;
-	print(edited);
+	edited.body = store(body);
+	print({ ...edited, body });
 } else if (comment && method === 'DELETE') {
 	state.comments = state.comments.filter((item) => item.id !== Number(comment[1]));
 	save();
@@ -156,7 +166,9 @@ function editGh(project, edit) {
 const branchTip = (project) =>
 	spawnSync('git', ['rev-parse', '--verify', '--quiet', BRANCH], { cwd: project.remote, encoding: 'utf8' }).stdout.trim();
 
-const branchFiles = (project) => git(project.remote, 'ls-tree', '-r', '--name-only', BRANCH).split('\n').sort();
+const allBranchFiles = (project) => git(project.remote, 'ls-tree', '-r', '--name-only', BRANCH).split('\n').sort();
+
+const branchFiles = (project) => allBranchFiles(project).filter((file) => !file.endsWith('/README.md'));
 
 const commitsOfBranch = (project) => git(project.remote, 'rev-list', '--count', BRANCH);
 
@@ -214,7 +226,11 @@ function movingBranchBeforePush(project, competing, times) {
 	return () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0);
 }
 
-const urlOf = (capture, sha = SHA) => `https://github.com/${REPO}/blob/${BRANCH}/pr-7/${sha}/${capture}?raw=true`;
+const galleryUrlOf = (capture, sha = SHA) => `https://github.com/${REPO}/tree/${BRANCH}/pr-7/${sha}/${dirname(capture)}`;
+
+const pageOf = (capture, sha = SHA) => `pr-7/${sha}/${dirname(capture)}/README.md`;
+
+const COMMENT_URL = `https://github.com/${REPO}/pull/7#issuecomment-100`;
 
 const checkoutOf = (project) => ({
 	head: git(project.root, 'rev-parse', 'HEAD'),
@@ -234,7 +250,24 @@ describe('publish-evidence: the first publish', () => {
 		assert.equal(git(project.remote, 'show', `${BRANCH}:pr-7/${SHA}/${LIST}`), `png ${LIST}`);
 	});
 
-	test('should create the comment with the commit and the images grouped by environment when it publishes', () => {
+	test('should add a README.md with a relative image per capture in each capture folder when it publishes', () => {
+		const second = 'apps/storefront/ui-evidence/EVAL-1/03-order-detail.png';
+		const project = createProject({ captures: [LIST, second, TOTAL] });
+
+		published(project);
+
+		assert.deepEqual(
+			allBranchFiles(project),
+			[pageOf(TOTAL), `pr-7/${SHA}/${TOTAL}`, `pr-7/${SHA}/${LIST}`, `pr-7/${SHA}/${second}`, pageOf(LIST)].sort(),
+		);
+		const page = git(project.remote, 'show', `${BRANCH}:${pageOf(LIST)}`);
+		assert.ok(page.includes('src="01-order-list.png"'), page);
+		assert.ok(page.includes('src="03-order-detail.png"'), page);
+		assert.ok(!page.includes('02-order-total'), page);
+		assert.equal(commitsOfBranch(project), '1');
+	});
+
+	test('should create the comment with the commit, a gallery link per folder and the file names, and no image, when it publishes', () => {
 		const project = createProject();
 
 		published(project);
@@ -243,9 +276,10 @@ describe('publish-evidence: the first publish', () => {
 		assert.deepEqual(others, []);
 		assert.ok(comment.body.startsWith(MARKER), comment.body);
 		assert.ok(comment.body.includes(SHA), comment.body);
-		assert.ok(comment.body.includes(`](${urlOf(LIST)})`), comment.body);
-		assert.ok(comment.body.includes(`](${urlOf(TOTAL)})`), comment.body);
-		assert.match(comment.body, /^#+ backend$[\s\S]*order total[\s\S]*^#+ storefront$[\s\S]*order list/m);
+		assert.ok(comment.body.includes(`[Open the gallery (1 captures)](${galleryUrlOf(LIST)})`), comment.body);
+		assert.ok(comment.body.includes(`[Open the gallery (1 captures)](${galleryUrlOf(TOTAL)})`), comment.body);
+		assert.doesNotMatch(comment.body, /!\[|<img/);
+		assert.match(comment.body, /^#+ backend$[\s\S]*`02-order-total\.png`[\s\S]*^#+ storefront$[\s\S]*`01-order-list\.png`/m);
 	});
 
 	test('should print the images per environment and the comment url when it publishes', () => {
@@ -272,7 +306,7 @@ describe('publish-evidence: captures saved at the repository root', () => {
 		const line = published(project);
 
 		assert.equal(line, `published (1 web / 1 storefront) — https://github.com/${REPO}/pull/7#issuecomment-100`);
-		assert.match(ghState(project).comments[0].body, /^#+ web$[\s\S]*02\. list[\s\S]*^#+ storefront$[\s\S]*01\. home/m);
+		assert.match(ghState(project).comments[0].body, /^#+ web$[\s\S]*`web-02-list\.png`[\s\S]*^#+ storefront$[\s\S]*`storefront-01-home\.png`/m);
 	});
 
 	test('should publish a capture that is committed because it is not ignored', () => {
@@ -299,14 +333,14 @@ describe('publish-evidence: a comment that cannot be written', () => {
 		return project;
 	}
 
-	test('should retry the update so the comment points to images the branch holds when gh fails once on it', () => {
+	test('should retry the update so the comment links to the gallery the branch holds when gh fails once on it', () => {
 		const project = alreadyPublished();
 		failing(project, { method: 'PATCH', status: 502, times: 1 });
 
 		const line = published(project, { sha: NEXT_SHA });
 
 		assert.match(line, /^published /);
-		assert.ok(ghState(project).comments[0].body.includes(urlOf(LIST, NEXT_SHA)));
+		assert.ok(ghState(project).comments[0].body.includes(galleryUrlOf(LIST, NEXT_SHA)));
 		assert.ok(branchFiles(project).includes(`pr-7/${NEXT_SHA}/${LIST}`));
 		assert.equal(callsOf(project, 'PATCH'), 2);
 	});
@@ -356,6 +390,67 @@ describe('publish-evidence: a comment that cannot be written', () => {
 	});
 });
 
+describe('publish-evidence: the comment read back', () => {
+	const ALTERED = `not captured — the captures were pushed and the comment was stored altered: ${COMMENT_URL}`;
+	const callsOf = (project, call) => ghState(project).calls.filter((made) => made === call).length;
+	const readBacks = (project) => callsOf(project, `GET repos/${REPO}/issues/comments/100`);
+	const READ_BACK = { method: 'GET', route: 'issues/comments/' };
+
+	for (const [how, stored] of [
+		['as sent', undefined],
+		['with a footer after it', 'footer'],
+		['with CRLF line endings', 'crlf'],
+	]) {
+		test(`should say published after reading the comment back when it is stored ${how}`, () => {
+			const project = createProject({ gh: { stored } });
+
+			const line = published(project);
+
+			assert.equal(line, `published (1 backend / 1 storefront) — ${COMMENT_URL}`);
+			assert.equal(readBacks(project), 1);
+		});
+	}
+
+	test('should say the comment was stored altered when the stored body of a new comment differs', () => {
+		const project = createProject({ gh: { stored: 'altered' } });
+
+		assert.equal(published(project), ALTERED);
+		assert.ok(branchFiles(project).includes(`pr-7/${SHA}/${LIST}`));
+	});
+
+	test('should say the comment was stored altered when the stored body of an updated comment differs', () => {
+		const project = createProject();
+		published(project);
+		editGh(project, (state) => (state.stored = 'altered'));
+
+		assert.equal(published(project, { sha: NEXT_SHA }), ALTERED);
+	});
+
+	test('should say published when the read-back answers a server error once', () => {
+		const project = createProject({ gh: { failures: [{ ...READ_BACK, status: 502, times: 1 }] } });
+
+		const line = published(project);
+
+		assert.match(line, /^published /);
+		assert.equal(readBacks(project), 2);
+	});
+
+	for (const [status, reads] of [
+		[500, 4],
+		[404, 1],
+	]) {
+		test(`should say the comment could not be read back after ${reads} reads when each answers HTTP ${status}`, () => {
+			const project = createProject({ gh: { failures: [{ ...READ_BACK, status, times: 100 }] } });
+
+			const line = published(project);
+
+			assert.equal(line, `not captured — the captures were pushed and the comment could not be read back: gh failed: gh: HTTP ${status}`);
+			assert.equal(readBacks(project), reads);
+			assert.equal(ghState(project).comments.length, 1);
+		});
+	}
+});
+
 describe('publish-evidence: a later publish', () => {
 	test('should replace the folder of the pull request when it publishes again', () => {
 		const project = createProject();
@@ -376,7 +471,7 @@ describe('publish-evidence: a later publish', () => {
 		const { comments, calls } = ghState(project);
 		assert.equal(comments.length, 2);
 		assert.equal(comments[0].body, 'a human comment');
-		assert.ok(comments[1].body.includes(urlOf(LIST, NEXT_SHA)), comments[1].body);
+		assert.ok(comments[1].body.includes(galleryUrlOf(LIST, NEXT_SHA)), comments[1].body);
 		assert.equal(calls.filter((call) => call.startsWith('PATCH ')).length, 1);
 	});
 

@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from '../run-state/git.ts';
+import type { Page } from './gallery.ts';
 
 const TRIES = 5;
 
-export type Evidence = { branch: string; pr: string; sha: string; captures: string[]; openPulls: () => string[] };
+export type Evidence = { branch: string; pr: string; sha: string; captures: string[]; pages: Page[]; openPulls: () => string[] };
 
 function run(cwd: string, args: string[], env?: NodeJS.ProcessEnv): string {
 	const result = git(cwd, args, env);

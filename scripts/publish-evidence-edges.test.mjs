@@ -7,6 +7,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { configured, issuesOf, listCaptures } from './captures.ts';
 import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, gitInit, PACKAGE_DIR } from './fixture-project.mjs';
 import { commentBody, countsOf, groupByEnvironment } from './publish-evidence/comment.ts';
+import { galleryPages } from './publish-evidence/gallery.ts';
 
 after(disposeFixtureProjects);
 
@@ -179,31 +180,150 @@ describe('the evidence comment', () => {
 		assert.equal(countsOf(groups), '1 backend');
 	});
 
+	const GALLERY = 'https://github.com/acme/shop/tree/ui-evidence/pr-7/a1b2c3d4';
+
+	test('should link each folder of an environment once with its own captures when it has several', () => {
+		const groups = [
+			{
+				environment: 'storefront',
+				captures: ['ui-evidence/EVAL-1/01-list.png', 'ui-evidence/EVAL-1/02-cart.png', 'ui-evidence/EVAL-2/03-pay.png'],
+			},
+		];
+
+		const body = commentBody('<!-- m -->', LOCATION, groups);
+
+		const [, first, second, ...others] = body.split('[Open the gallery ');
+		assert.deepEqual(others, []);
+		assert.ok(first?.startsWith(`(2 captures)](${GALLERY}/ui-evidence/EVAL-1)`), body);
+		assert.match(first, /`01-list\.png`[\s\S]*`02-cart\.png`/);
+		assert.ok(second?.startsWith(`(1 captures)](${GALLERY}/ui-evidence/EVAL-2)`), body);
+		assert.match(second, /`03-pay\.png`/);
+		assert.doesNotMatch(body, /!\[|<img/);
+	});
+
+	test('should repeat the link of a folder under each environment with that environment captures when they share it', () => {
+		const groups = [
+			{ environment: 'backend', captures: ['ui-evidence/EVAL-1/backend-01-total.png'] },
+			{
+				environment: 'storefront',
+				captures: ['ui-evidence/EVAL-1/storefront-01-home.png', 'ui-evidence/EVAL-1/storefront-02-cart.png'],
+			},
+		];
+
+		const body = commentBody('<!-- m -->', LOCATION, groups);
+
+		const [, backend, storefront] = body.split(/^#### /m);
+		assert.ok(backend.includes(`[Open the gallery (1 captures)](${GALLERY}/ui-evidence/EVAL-1)`), body);
+		assert.ok(backend.includes('`backend-01-total.png`') && !backend.includes('storefront-01'), body);
+		assert.ok(storefront.includes(`[Open the gallery (2 captures)](${GALLERY}/ui-evidence/EVAL-1)`), body);
+		assert.ok(storefront.includes('`storefront-02-cart.png`') && !storefront.includes('backend-01'), body);
+	});
+
+	test('should encode each segment of the gallery link when a folder name needs it', () => {
+		const groups = [{ environment: 'backend', captures: ['ui-evidence/EVAL-1/empty state #2/01-a.png'] }];
+
+		const body = commentBody('<!-- m -->', LOCATION, groups);
+
+		assert.ok(body.includes(`](${GALLERY}/ui-evidence/EVAL-1/empty%20state%20%232)`), body);
+	});
+});
+
+describe('the evidence gallery pages', () => {
+	const captures = (names, folder = 'ui-evidence/EVAL-1') => names.map((name) => `${folder}/${name}.png`);
+	const storefront = (names, folder) => [{ environment: 'storefront', captures: captures(names, folder) }];
+	const contentOf = (groups) => galleryPages(LOCATION, groups)[0].content;
+	const widthsOf = (text) => [...text.matchAll(/<img [^>]*width="(\d+)"/g)].map((match) => Number(match[1]));
+	const columnsOf = (text) =>
+		text
+			.split('<tr>')
+			.slice(1)
+			.map((row) => row.split('<td').length - 1);
+
+	test('should head the page with the last folder, the pull request and the short commit', () => {
+		const [page, ...others] = galleryPages({ pr: '7', sha: 'a1b2c3d4e5f6' }, storefront(['01-list']));
+
+		assert.deepEqual(others, []);
+		assert.equal(page.path, 'pr-7/a1b2c3d4e5f6/ui-evidence/EVAL-1/README.md');
+		assert.match(page.content, /^# UI evidence — EVAL-1\n+PR #7, commit a1b2c3d\n/);
+	});
+
+	test('should make one page per folder when an environment has several', () => {
+		const groups = [{ environment: 'storefront', captures: ['ui-evidence/EVAL-1/01-list.png', 'ui-evidence/EVAL-2/02-pay.png'] }];
+
+		const pages = galleryPages(LOCATION, groups);
+
+		assert.deepEqual(
+			pages.map((page) => page.path),
+			['pr-7/a1b2c3d4/ui-evidence/EVAL-1/README.md', 'pr-7/a1b2c3d4/ui-evidence/EVAL-2/README.md'],
+		);
+		assert.ok(!pages[0].content.includes('02-pay') && !pages[1].content.includes('01-list'));
+	});
+
 	for (const [file, caption] of [
 		['02-order-total', '02. order total'],
 		['step-2-done', 'step 2 done'],
 		['storefront-02-order-total', '02. order total'],
 		['storefront-step-2-done', 'step 2 done'],
 	]) {
-		test(`should caption ${file}.png as ${caption}`, () => {
-			const groups = [{ environment: 'storefront', captures: [`ui-evidence/EVAL-1/${file}.png`] }];
+		test(`should link the thumbnail of ${file}.png and caption it ${caption}`, () => {
+			const content = contentOf(storefront([file]));
 
-			const body = commentBody('<!-- m -->', LOCATION, groups);
-
-			assert.ok(body.includes(`\n\n${caption}\n\n![${caption}](`), body);
+			assert.ok(content.includes(`<a href="${file}.png"><img src="${file}.png"`), content);
+			assert.match(content, new RegExp(`</a>(<br>)?${caption.replace('.', '\\.')}</td>`));
 		});
 	}
 
-	test('should encode each segment of the image url and caption a file with no number by its words', () => {
-		const groups = [{ environment: 'backend', captures: ['ui-evidence/EVAL-1/empty state #2.png'] }];
+	test('should encode the link paths and escape the caption when a name needs it', () => {
+		const content = contentOf(storefront(['empty <b> & "c" #2']));
 
-		const body = commentBody('<!-- m -->', LOCATION, groups);
+		assert.ok(content.includes('src="empty%20%3Cb%3E%20%26%20%22c%22%20%232.png"'), content);
+		assert.ok(content.includes('href="empty%20%3Cb%3E%20%26%20%22c%22%20%232.png"'), content);
+		assert.ok(content.includes('empty &lt;b&gt; &amp; &quot;c&quot; #2</td>'), content);
+		assert.ok(!content.includes('<b>'), content);
+	});
 
-		assert.ok(
-			body.includes(
-				'![empty state #2](https://github.com/acme/shop/blob/ui-evidence/pr-7/a1b2c3d4/ui-evidence/EVAL-1/empty%20state%20%232.png?raw=true)',
-			),
-			body,
-		);
+	for (const [kind, names, columns, width] of [
+		['no name ends in -mobile', ['01-a', '02-b', '03-c'], [2, 1], 420],
+		['every name ends in -mobile', ['01-a-mobile', '02-b-mobile', '03-c-mobile', '04-d-mobile'], [3, 1], 260],
+	]) {
+		test(`should lay one table out in ${columns[0]} columns at width ${width} when ${kind}`, () => {
+			const content = contentOf(storefront(names));
+
+			assert.deepEqual(columnsOf(content), columns);
+			assert.deepEqual(
+				widthsOf(content),
+				names.map(() => width),
+			);
+			assert.doesNotMatch(content, /^#+ (Desktop|Mobile)$/m);
+		});
+	}
+
+	test('should split the page into a Desktop and a Mobile section when names are mixed', () => {
+		const content = contentOf(storefront(['01-a', '01-a-mobile', '02-b', '02-b-mobile', '03-c', '03-c-mobile', '04-d-mobile']));
+
+		const [, desktop, mobile] = content.split(/^#+ (?:Desktop|Mobile)$/m);
+		assert.match(content, /^#+ Desktop$[\s\S]*^#+ Mobile$/m);
+		assert.deepEqual(columnsOf(desktop), [2, 1]);
+		assert.deepEqual(widthsOf(desktop), [420, 420, 420]);
+		assert.deepEqual(columnsOf(mobile), [3, 1]);
+		assert.deepEqual(widthsOf(mobile), [260, 260, 260, 260]);
+	});
+
+	test('should head each environment in order and lay each one out on its own when they share a folder', () => {
+		const groups = [
+			{ environment: 'backend', captures: captures(['backend-01-total']) },
+			{ environment: 'storefront', captures: captures(['storefront-01-home', 'storefront-01-home-mobile']) },
+		];
+
+		const [page, ...others] = galleryPages(LOCATION, groups);
+
+		assert.deepEqual(others, []);
+		const [, backend, shop] = page.content.split(/^## (?:backend|storefront)$/m);
+		assert.match(page.content, /^## backend$[\s\S]*^## storefront$/m);
+		assert.doesNotMatch(backend, /Desktop|Mobile/);
+		assert.deepEqual(widthsOf(backend), [420]);
+		assert.match(shop, /^### Desktop$[\s\S]*^### Mobile$/m);
+		assert.deepEqual(widthsOf(shop), [420, 260]);
+		assert.ok(backend.includes('01. total</td>'), page.content);
 	});
 });
