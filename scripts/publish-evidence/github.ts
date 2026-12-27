@@ -27,9 +27,7 @@ export function github(cwd: string, repo: string) {
 		},
 		openPulls: () => list<Pull>('pulls?state=open&per_page=100').map((pull) => String(pull.number)),
 		comments: (pr: string) => list<Comment>(`issues/${pr}/comments?per_page=100`),
-		comment(_id: number): Comment {
-			throw new Error('not implemented: GitHub.comment');
-		},
+		comment: (id: number): Comment => JSON.parse(gh(cwd, [path(`issues/comments/${id}`)])),
 		createComment: (pr: string, body: string) => send('POST', `issues/${pr}/comments`, body),
 		editComment: (id: number, body: string) => send('PATCH', `issues/comments/${id}`, body),
 		deleteComment: (id: number) => gh(cwd, ['-X', 'DELETE', path(`issues/comments/${id}`)]),

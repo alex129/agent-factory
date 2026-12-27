@@ -4,8 +4,9 @@ import type { Binding } from './orchestrate/types.ts';
 import { loadRepositoryBinding } from './project-binding.ts';
 import { pushEvidence } from './publish-evidence/branch.ts';
 import { commentBody, countsOf, groupByEnvironment } from './publish-evidence/comment.ts';
+import { galleryPages } from './publish-evidence/gallery.ts';
 import { type Comment, type GitHub, github } from './publish-evidence/github.ts';
-import { SERVER_ERROR, sleep } from './retry.ts';
+import { retryingServerErrors } from './retry.ts';
 
 const EXIT_USAGE = 2;
 const USAGE = 'Usage: publish-evidence.mjs --repo <owner/repo> --pr <n> --sha <sha> --issue <id>… [--keep <reason>]';
@@ -51,18 +52,24 @@ const commentOf = (hub: GitHub, pr: string, marker: string) => hub.comments(pr).
 
 type CommentWrite = { pr: string; marker: string; body: string; existing: Comment | undefined };
 
-function writeComment(hub: GitHub, { pr, marker, body, existing }: CommentWrite): Comment {
-	for (let attempt = 0; ; attempt += 1) {
-		try {
-			const target = attempt === 0 ? existing : commentOf(hub, pr, marker);
-			return target ? hub.editComment(target.id, body) : hub.createComment(pr, body);
-		} catch (error) {
-			const { message } = error as Error;
-			if (attempt >= COMMENT_RETRIES || !SERVER_ERROR.test(message))
-				throw new NotCaptured(`the captures were pushed and the comment was not updated: ${message}`);
-			sleep(COMMENT_PAUSE_MS);
-		}
+function afterPush<Result>(failure: string, task: (attempt: number) => Result): Result {
+	try {
+		return retryingServerErrors(task, { retries: COMMENT_RETRIES, pauseMs: COMMENT_PAUSE_MS });
+	} catch (error) {
+		throw new NotCaptured(`the captures were pushed and ${failure}: ${(error as Error).message}`);
 	}
+}
+
+const writeComment = (hub: GitHub, { pr, marker, body, existing }: CommentWrite): Comment =>
+	afterPush('the comment was not updated', (attempt) => {
+		const target = attempt === 0 ? existing : commentOf(hub, pr, marker);
+		return target ? hub.editComment(target.id, body) : hub.createComment(pr, body);
+	});
+
+function confirmStored(hub: GitHub, { id, html_url }: Comment, body: string) {
+	const stored = afterPush('the comment could not be read back', () => hub.comment(id));
+	if (!stored.body.replaceAll('\r\n', '\n').startsWith(body))
+		throw new NotCaptured(`the captures were pushed and the comment was stored altered: ${html_url}`);
 }
 
 function publish(cwd: string, options: Options): string {
@@ -78,10 +85,12 @@ function publish(cwd: string, options: Options): string {
 		return 'n/a — no UI change';
 	}
 	const existing = commentOf(hub, pr, marker);
-	pushEvidence(cwd, { branch, pr, sha, captures, openPulls: hub.openPulls });
 	const groups = groupByEnvironment(binding, captures);
+	const pages = galleryPages({ pr, sha }, groups);
+	pushEvidence(cwd, { branch, pr, sha, captures, pages, openPulls: hub.openPulls });
 	const body = commentBody(marker, { forgeUrl, repo, branch, pr, sha }, groups);
 	const comment = writeComment(hub, { pr, marker, body, existing });
+	confirmStored(hub, comment, body);
 	return `published (${countsOf(groups)}) — ${comment.html_url}`;
 }
 
