@@ -40,6 +40,10 @@ export function renderEnvironmentConfigBlock(binding: ProjectBinding) {
 	return [...ENVIRONMENT_CONFIG_HEADER, ...rows].join('\n');
 }
 
+export function renderUiEnvironmentsBlock(_binding: ProjectBinding): string {
+	throw new Error('not implemented: renderUiEnvironmentsBlock');
+}
+
 export function bindingTextBlock(dottedKey: string) {
 	return (binding: ProjectBinding) => resolveProjectKey(binding, dottedKey).replace(/\s+$/, '');
 }
