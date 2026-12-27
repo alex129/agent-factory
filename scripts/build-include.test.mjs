@@ -2318,7 +2318,7 @@ describe('the red evidence rule', () => {
 
 describe('UI environments in the core texts', () => {
 	const UI_ENVIRONMENTS_BLOCK = 'ui-environments';
-	const PAIRED_UI_IDS = /\b(web|mobile)\b[\s`*]*(,|\/|\bor\b|\band\b)[\s`*]*(?!\1\b)\b(web|mobile)\b/i;
+	const NAMED_UI_ID = /(?<![-.\w])(web|mobile)(?![-\w])(?! screens)/;
 
 	function uiEnvironmentsBlock(binding) {
 		return contentOrError(() => PROJECT_BLOCK_RENDERERS[UI_ENVIRONMENTS_BLOCK](binding));
@@ -2332,13 +2332,28 @@ describe('UI environments in the core texts', () => {
 		);
 	}
 
-	test('should name no UI environment by the ids web and mobile when the role, mode and skill sources are read', () => {
+	test('should name no environment by the id web or mobile when the role, mode and skill sources are read', () => {
 		const offending = coreTexts().flatMap((path) =>
 			readFileSync(join(PACKAGE_DIR, path), 'utf8')
 				.split('\n')
-				.flatMap((line, index) => (PAIRED_UI_IDS.test(line) ? [`${path}:${index + 1}`] : [])),
+				.flatMap((line, index) => (NAMED_UI_ID.test(line) ? [`${path}:${index + 1}`] : [])),
 		);
 		assert.deepEqual(offending, []);
+	});
+
+	test('should report a text when it names one id, a longer list of ids or both with and/or', () => {
+		const definitions = [
+			'a UI environment (web)',
+			'a UI environment (`mobile`)',
+			'a UI environment (web, storefront, mobile)',
+			'web and/or mobile',
+			'a web or mobile environment',
+		];
+
+		assert.deepEqual(
+			definitions.filter((definition) => !NAMED_UI_ID.test(definition)),
+			[],
+		);
 	});
 
 	test('should list exactly the environments that declare ui.source when an environment is renamed and another drops its ui', () => {
