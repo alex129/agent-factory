@@ -5,7 +5,7 @@ import { consumerLines, importingFiles } from './ctx-consumers.ts';
 import { conventionsSections, environmentOf } from './ctx-conventions.ts';
 import { trackedAndUntrackedFiles } from './ctx-git.ts';
 import { type Arguments, CONSUMERS_OPTION, CONVENTIONS_OPTION, FILE_OPTION, LINES_OPTION, TESTS_OPTION, UsageError } from './ctx-options.ts';
-import { fileStem, isFile, section, textLines, uniqueSorted } from './ctx-text.ts';
+import { fileStem, isFile, type Section, section, textLines, uniqueSorted } from './ctx-text.ts';
 
 const LINE_RANGE = /^(\d+)-(\d+)$/;
 const TEST_FILE_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
@@ -50,6 +50,10 @@ function testFilesOf(root: string, file: string) {
 	);
 	const importingTests = importingFiles(root, file).filter((candidate) => TEST_FILE_NAME.test(candidate));
 	return uniqueSorted([...sameFolderTests, ...importingTests]);
+}
+
+export function consumersSection(_root: string, _file: string): Section {
+	throw new Error('not implemented: consumersSection');
 }
 
 export function fileContext(root: string, values: Arguments) {

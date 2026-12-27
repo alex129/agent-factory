@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { bundleEntryPoints } from './bundle.ts';
 import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 import {
@@ -62,6 +63,7 @@ import {
 	writeReport,
 } from './fixture-run/turns.mjs';
 import { createLspStub, functionSymbol } from './fixture-run/lsp-stub.mjs';
+import { entries } from './orchestrate/review-inputs.ts';
 import { main as runState } from './run-state.ts';
 
 const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.ts');
@@ -1775,6 +1777,120 @@ describe('the sibling scripts of the engine', () => {
 			assert.doesNotMatch(digest, /ctx failed|not found/);
 		});
 	}
+});
+
+describe('the engine reading its own entries and consumers', () => {
+	const SUBDIRECTORY = 'apps/api';
+	const CTX_USAGE =
+		'usage: node .agent-factory/bin/ctx.mjs --file <path> [--lines a-b] [--tests] [--consumers] [--conventions <env>] | --diff <base> [--siblings] [--rules]';
+
+	const aloneEngine = () => {
+		const outDir = createTempDir('af-bundle');
+		bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir });
+		for (const sibling of ['ctx.mjs', 'run-metrics.mjs']) rmSync(join(outDir, sibling));
+		return join(outDir, 'orchestrate.mjs');
+	};
+
+	const fromSubdirectory = (run) => {
+		run.cwd = join(run.root, SUBDIRECTORY);
+	};
+
+	const claimsPanel = (lines, entryFiles) => {
+		const { run, base } = panelRun({ script: aloneEngine() });
+		for (const [id, text] of Object.entries(entryFiles)) write(run.root, `.agent-runs/entry_${id}.md`, text);
+		appendMetrics(run, ...lines);
+		fromSubdirectory(run);
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		return read(run.root, launchOf(result, 'reviewer').file);
+	};
+
+	test('should put the decisions and doubts in the launch file when the bundle has no sibling scripts and runs from a subdirectory', () => {
+		const launch = claimsPanel(['decision d1', 'doubt q1', 'doubt q2', 'doubt q3', 'close q3 done'], {
+			d1: '### Decision: round the total\n',
+			q1: '### Doubt: the tax\n',
+			q2: '### Doubt: the total (what-change)\n',
+			q3: '### Doubt: closed\n',
+		});
+
+		const claims = launch.split('--- ORCHESTRATOR CLAIMS ---\n')[1]?.split('\n--- END ORCHESTRATOR CLAIMS ---')[0];
+		assert.equal(
+			claims,
+			'Plan: .agent-runs/plan_none.md\n## Decisions\n\n### Decision: round the total\n## Doubts\n\n### Doubt: the total (what-change)\n\n### Doubt: the tax',
+		);
+	});
+
+	test('should name the missing entry file with a relative path in the launch file when an entry has no file', () => {
+		const launch = claimsPanel(['decision d1'], {});
+
+		assert.ok(
+			launch.includes('\ndecisions: unavailable (run-metrics: missing entry file entry_d1.md next to .agent-runs/metrics_none.md)\n## Doubts\n'),
+			launch,
+		);
+	});
+
+	test('should list the consumers in the digest when the bundle has no sibling scripts and runs from a subdirectory', () => {
+		const importer = `${dirname(PRODUCTION)}/invoice.ts`;
+
+		const { run } = verified('PASS', {
+			script: aloneEngine(),
+			baseFiles: { [importer]: "import { total } from './total';\n\nexport const invoice = total;\n" },
+			arrange: fromSubdirectory,
+		});
+
+		const cli = spawnSync(process.execPath, [join(PACKAGE_DIR, 'scripts', 'context', 'ctx.ts'), '--file', PRODUCTION, '--consumers'], {
+			cwd: run.root,
+			encoding: 'utf8',
+		});
+		const consumers = cli.stdout.slice(cli.stdout.lastIndexOf('\n## consumers\n') + 1).trimEnd();
+		assert.ok(consumers.split('\n').includes(importer), cli.stdout);
+		assert.ok(blastSectionOf(run).includes(`\n## file ${PRODUCTION}\n${consumers}\n`), blastSectionOf(run));
+	});
+
+	test('should give the error of ctx with its usage line in the digest when a changed file is not a file', () => {
+		const link = `${dirname(PRODUCTION)}/linked`;
+
+		const { run } = verified('PASS', {
+			script: aloneEngine(),
+			created: [link],
+			arrange: (run) => {
+				symlinkSync('.', join(run.root, link));
+				fromSubdirectory(run);
+			},
+		});
+
+		assert.ok(blastSectionOf(run).includes(`\n${link}: ctx failed: ctx: ${link} is not a file\n${CTX_USAGE}\n`), blastSectionOf(run));
+	});
+
+	test('should write the error message in the digest when reading the consumers throws', () => {
+		const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+		const shims = createTempDir('af-git');
+		writeFileSync(join(shims, 'git'), `#!/bin/sh\nif [ "$1" = grep ]; then echo boom >&2; exit 2; fi\nexec '${realGit}' "$@"\n`);
+		chmodSync(join(shims, 'git'), 0o755);
+		const { PATH, HARNESS_GRAPHIFY_BIN } = process.env;
+		process.env.PATH = `${shims}:${PATH}`;
+		process.env.HARNESS_GRAPHIFY_BIN = join(shims, 'no-graph');
+
+		try {
+			const { run } = verified('PASS', { script: aloneEngine() });
+
+			assert.ok(blastSectionOf(run).includes(`\n${PRODUCTION}: ctx failed: ctx: git grep failed: boom\n`), blastSectionOf(run));
+		} finally {
+			process.env.PATH = PATH;
+			if (HARNESS_GRAPHIFY_BIN === undefined) delete process.env.HARNESS_GRAPHIFY_BIN;
+			else process.env.HARNESS_GRAPHIFY_BIN = HARNESS_GRAPHIFY_BIN;
+		}
+	});
+
+	test('should say the entries are unavailable with the error message when reading them throws', () => {
+		const run = createRun();
+
+		const text = entries({ cwd: run.root, binding: {}, entryUrl: pathToFileURL(SCRIPT).href }, 'doubts');
+
+		assert.equal(text, 'doubts: unavailable (unknown project key "reports.sections.follow_ups")');
+	});
 });
 
 describe('the files of a commit point', () => {

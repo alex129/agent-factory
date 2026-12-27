@@ -68,6 +68,10 @@ function entryBodies(metricsFile: string, metricsText: string, kind: string, std
 	return [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)];
 }
 
+export function entriesResult(_root: string, _binding: unknown, _metricsFile: string, _operand: string): { code: number; text: string } {
+	throw new Error('not implemented: entriesResult');
+}
+
 export function runEntries(args: string[], { stdout, stderr }: Output) {
 	if (args.length !== ENTRIES_OPERANDS) {
 		stderr.write(`run-metrics: ${ENTRIES_COMMAND} takes a metrics file and one of doubts, decisions, follow-ups\n${USAGE}\n`);
