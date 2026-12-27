@@ -4,10 +4,10 @@
 ## The loop
 
 1. Make the run record (below), then run `node .agent-factory/bin/orchestrate.mjs next --modes {{modes-dir}}` (plus `--no-pr` when the run has it).
-2. Do exactly what it prints: follow the step's text, run its `Run:` commands, launch every `Launch:` line, all in one message, with the one-line prompt `Prompt: <launch file>` (never read or paste that file).
+2. Do exactly what it prints: follow the step's text, run its `Run:` commands, launch all `Launch:` lines in one message, with the one-line prompt `Prompt: <launch file>` (never read or paste that file).
 3. Run its `Then:` command, until a step has none.
 
-Never do by hand what the engine does. After an interruption run `next` again.
+Never do by hand what the engine does. Interrupted: run `next` again.
 
 ## Run record
 
@@ -29,6 +29,9 @@ From the {{project:tracker.name}} task: (1) its labels name an environment id, o
 
 {{project-block:environment-config}}
 
+UI environments (binding `ui.source`):
+{{project-block:ui-environments}}
+
 Never cite an index doc (one that only points elsewhere) that Harness Docs does not list. Skills are generated into `{{skills-dir}}/` (`.agent-factory/core/README.md` › Source vs generated). A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
 
 {{project-slot:orchestrator}}
@@ -45,17 +48,17 @@ A `(red)` or `(close)` task is never a green batch.
 - Never amend a commit, merge a pull request or push to the base or main branch (`{{project:ci.base_branch}}`, `{{project:ci.main_branch}}`).
 - {{launch-model-rule}}
 - Launch no sub-agent other than `developer`, `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer` (proposal review only), `revert-planner`, `deliverer`, `verify-runner` or `{{explore}}`.
-- Do not end your turn to wait for a sub-agent: every launch is {{foreground-launch}}, and the launches of one message run concurrently and all return before you go on. The one exception is the reply to a `risk: high` intent continuation where the provider cannot wait on it within the turn.
-- **Agent reuse** (a fix round, a fix-tests batch). To reuse it, {{reuse-agent}}. A new entry, another environment, a resumed session or a failed continuation launches a new developer. In fix rounds only, continue one when `node .agent-factory/bin/run-metrics.mjs context {{project:telemetry.events_log}} <agent id>` prints `overThreshold` `false`; on `null` at most twice; each replacement is a `decision`.
+- Do not end your turn to wait for a sub-agent: every launch is {{foreground-launch}}, and one message's launches run concurrently and all return before you go on. Only exception: the reply to a `risk: high` intent continuation the provider cannot wait on within the turn.
+- **Agent reuse** (a fix round, a fix-tests batch). To reuse it, {{reuse-agent}}. A new entry, another environment, a resumed session or a failed continuation gets a new developer. In fix rounds only, continue one when `node .agent-factory/bin/run-metrics.mjs context {{project:telemetry.events_log}} <agent id>` prints `overThreshold` `false`; on `null` at most twice; each replacement is a `decision`.
 - A sub-agent's result is its status block; open its report only on `blocked`, `intent`, a failure, a `Problems` item or when a step names a section. Hand on paths, not contents.
 {{project-if:graph}} - Inspect files with `Grep`, `Glob` and `Read`, never shell `grep`/`ls`/`cat`/`find`/`echo`; Bash is for project commands, read-only `git`, what a step names and `graphify explain`/`path`/`affected`/install, never a verification command.
 {{project-unless:graph}} - Inspect files with `Grep`, `Glob` and `Read`, never shell `grep`/`ls`/`cat`/`find`/`echo`; Bash is for project commands, read-only `git` and what a step names, never a verification command.
 {{project-if:graph.setup}} - Bash also runs the graph restore command `{{project:graph.setup}}`.
 - Query the tracker only with `fields` listing what you use, and `{{project:ci.forge_cli}} api` only with a `--jq` projection.
-- A binding operation that names a tool (`{{project:tracker.read}}`, `{{project:tracker.set_state}}`) the session lacks: use the tool whose name ends with the same operation on the server serving {{project:tracker.name}}. When none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`.
+- A binding operation that names a tool (`{{project:tracker.read}}`, `{{project:tracker.set_state}}`) the session lacks: use the tool whose name ends with the same operation on the {{project:tracker.name}} server. If none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`.
 - No work beyond the tasks and fix lists. Load no imported third-party design guide.
-- A pull request event in a later turn follows `{{modes-dir}}/orchestrator/steps/pr-events.md` and `deliver-pr` › Review comments in later turns.
-- Between tool calls write at most one short English line, at a phase change or important step.
+- A later turn's pull request event follows `{{modes-dir}}/orchestrator/steps/pr-events.md` and `deliver-pr` › Review comments in later turns.
+- Between tool calls write at most one short English line, at phase changes or key steps.
 
 ## Evidence Standard
 
@@ -64,4 +67,4 @@ A `(red)` or `(close)` task is never a green batch.
 
 ## Replies
 
-The status block of `.agent-factory/core/roles/status-block.md`: `done`, `blocked`, `intent` (developer, `risk: high`), `APPROVED` or `CHANGES_REQUESTED` (`proposal-reviewer`), then `-> <path>`. Anything else is relaunched once.
+Per `.agent-factory/core/roles/status-block.md`: `done`, `blocked`, `intent` (developer, `risk: high`), `APPROVED` or `CHANGES_REQUESTED` (`proposal-reviewer`), then `-> <path>`. Anything else is relaunched once.
