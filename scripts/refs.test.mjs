@@ -1,37 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { classSymbol, createLspStub, functionSymbol } from './fixture-run/lsp-stub.mjs';
-import { captureStream, createProjectWithoutCore, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import { parse as parseYaml } from 'yaml';
+import { classSymbol, createLspStub, functionSymbol, namespaceSymbol } from './fixture-run/lsp-stub.mjs';
+import { git, OTHER, project, RECORD, read, REPO, REPO_LINES, USE, write } from './fixture-run/lsp-project.mjs';
+import { captureStream, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 import { main } from './refs.ts';
 
 after(disposeFixtureProjects);
 
-const REPO = 'apps/api/src/orders/repo.ts';
-const USE = 'apps/api/src/orders/use.ts';
-const OTHER = 'apps/api/src/orders/other.ts';
-const RECORD = '.agent-runs/refs.jsonl';
-const REPO_LINES = [
-	'export class Repo {',
-	'\tsave() {',
-	'\t\treturn 1;',
-	'\t}',
-	'',
-	'\tfind() {',
-	'\t\treturn 2;',
-	'\t}',
-	'}',
-	'',
-	'export function free() {',
-	'\treturn 3;',
-	'}',
-	'',
-	'export {};',
-];
 const REPO_SYMBOLS = {
 	overview: { [REPO]: { Class: ['Repo'], Function: ['free'] } },
 	symbols: {
@@ -48,36 +28,6 @@ const REPO_SYMBOLS = {
 		[`${REPO}#free`]: [functionSymbol('free', [11, 13])],
 	},
 };
-
-function write(root, path, text) {
-	mkdirSync(dirname(join(root, path)), { recursive: true });
-	writeFileSync(join(root, path), text);
-}
-
-const read = (root, path) => readFileSync(join(root, path), 'utf8');
-
-function git(root, ...args) {
-	const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-	assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
-	return result.stdout.trim();
-}
-
-function project({ lsp = { languages: ['typescript'] }, files = {}, runs = true } = {}) {
-	const root = createProjectWithoutCore();
-	const bindingFile = join(root, 'harness', 'project.yaml');
-	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
-	if (lsp) binding.lsp = lsp;
-	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
-	write(root, REPO, `${REPO_LINES.join('\n')}\n`);
-	for (const [path, text] of Object.entries(files)) write(root, path, text);
-	git(root, 'config', 'user.email', 'test@example.com');
-	git(root, 'config', 'user.name', 'Test');
-	git(root, 'config', 'commit.gpgsign', 'false');
-	git(root, 'add', '-A');
-	git(root, 'commit', '--quiet', '-m', 'base');
-	if (runs) mkdirSync(join(root, '.agent-runs'), { recursive: true });
-	return root;
-}
 
 async function refs(root, stub, args, { env = {}, timeoutMs } = {}) {
 	const stdout = captureStream(false);
@@ -176,12 +126,12 @@ describe('refs <file>#<symbol>', () => {
 	});
 
 	test('should print the files that name the symbol when the server finds no use', async () => {
-		const root = project({ files: { [USE]: 'repo.save();\n', [OTHER]: 'const saved = 1;\n' } });
+		const root = project({ files: { [USE]: 'repo.stashTotals();\n', [OTHER]: 'const saved = 1;\n' } });
 
-		const result = await refs(root, createLspStub(), [`${REPO}#Repo/save`]);
+		const result = await refs(root, createLspStub(), [`${REPO}#Repo/stashTotals`]);
 
 		assert.equal(result.code, 0, result.stderr);
-		assert.deepEqual(sectionOf(result.stdout, REPO, 'Repo/save'), [`no use found by LSP; the name appears in 1 files: ${USE}`]);
+		assert.deepEqual(sectionOf(result.stdout, REPO, 'Repo/stashTotals'), [`no use found by LSP; the name appears in 1 files: ${USE}`]);
 	});
 
 	test('should say no use was found by the server or by name when no other file names the symbol', async () => {
@@ -293,6 +243,38 @@ describe('refs --changed <base>', () => {
 			);
 		});
 	}
+
+	const SPACE = 'apps/api/src/orders/space.ts';
+	const SPACE_LINES = ['namespace N {', '\texport class A {', '\t\tcount = 0;', '\t\tm() {', '\t\t\treturn 1;', '\t\t}', '\t}', '}'];
+	const SPACE_SYMBOLS = {
+		overview: { [SPACE]: { Module: ['N'] } },
+		symbols: { [`${SPACE}#N`]: [namespaceSymbol('N', [1, 8], [['A', [2, 7], [['m', [4, 6]]]]])] },
+	};
+	const inSpace = [
+		['the method of a class inside a namespace when a line of it changes', 5, '\t\t\treturn 10;', 'N/A/m'],
+		['the class inside a namespace when a changed line of it is in no method', 3, '\t\tcount = 1;', 'N/A'],
+	];
+	for (const [name, line, text, symbol] of inSpace) {
+		test(`should ask for ${name}`, async () => {
+			const root = project({ files: { [SPACE]: `${SPACE_LINES.join('\n')}\n` } });
+			write(root, SPACE, `${SPACE_LINES.with(line - 1, text).join('\n')}\n`);
+			const stub = createLspStub(SPACE_SYMBOLS);
+
+			const result = await changed(root, stub);
+
+			assert.deepEqual(headingsOf(result.stdout), [`${SPACE}#${symbol}`]);
+			assert.equal(stub.calls('find_symbol')[0].args.depth, 3);
+		});
+	}
+
+	test('should ask for the names its lines give when a file with a namespace is untracked', async () => {
+		const root = project();
+		write(root, SPACE, `${SPACE_LINES.join('\n')}\n`);
+
+		const result = await changed(root, createLspStub(SPACE_SYMBOLS));
+
+		assert.deepEqual(headingsOf(result.stdout), [`${SPACE}#N`, `${SPACE}#N/A`, `${SPACE}#N/A/m`]);
+	});
 
 	test('should touch the line of a hunk that only deletes and the next one', async () => {
 		const root = project();

@@ -55,4 +55,5 @@ The `json verdicts` block holds one object per id you received, with exactly `id
 - Never edit code. `Write` targets only your report under `.agent-runs/`; hooks block every other write and every verification command.
 {{project-if:graph}} - Inspect with `Read`, `Grep` and `Glob`. Bash only for single read-only commands: `git diff`/`log`/`show`/`status`, the graph restore, `graphify explain`/`graphify path`/`graphify affected` and the pinned install. Never combine `cd` with an output redirection.
 {{project-unless:graph}} - Inspect with `Read`, `Grep` and `Glob`. Bash only for single read-only commands: `git diff`/`log`/`show`/`status`. Never combine `cd` with an output redirection.
+{{project-if:lsp}} - Bash also runs `node .agent-factory/bin/refs.mjs <file>#<symbol>`, the first query for «who uses this symbol»; Grep when it fails.
 - Reply with the status block, `done` with `.agent-runs/review_{change}_r{N}_verify.md`; `Files` is `None` and `Tests` is `not run`.

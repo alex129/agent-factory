@@ -16,6 +16,7 @@ const ENTRY_POINTS = [
 	'orchestrate.ts',
 	'probe-tests.ts',
 	'publish-evidence.ts',
+	'refs.ts',
 ];
 const HOOK_ENTRY_POINTS = [
 	'block-convention-writes.ts',
@@ -46,8 +47,13 @@ function loadEsbuild(): typeof import('esbuild') {
 	return load('esbuild');
 }
 
-function dependenciesDir() {
-	return path.dirname(path.dirname(load.resolve('yaml/package.json')));
+function dependenciesDirOf(specifier: string, scope: string) {
+	const resolved = load.resolve(specifier);
+	return resolved.slice(0, resolved.lastIndexOf(`${path.sep}${scope}${path.sep}`));
+}
+
+function dependenciesDirs() {
+	return [dependenciesDirOf('yaml/package.json', 'yaml'), dependenciesDirOf('@modelcontextprotocol/sdk/client/index.js', '@modelcontextprotocol')];
 }
 
 function bundleOptions(logLevel: LogLevel): BuildOptions {
@@ -56,7 +62,7 @@ function bundleOptions(logLevel: LogLevel): BuildOptions {
 		format: 'esm',
 		platform: 'node',
 		target: NODE_TARGET,
-		nodePaths: [dependenciesDir()],
+		nodePaths: dependenciesDirs(),
 		banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
 		logLevel,
 	};

@@ -7,4 +7,5 @@
 7: all
 8: a
 9: b
+10: b
 summary: yes

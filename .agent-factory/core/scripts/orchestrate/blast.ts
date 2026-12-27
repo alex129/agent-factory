@@ -1,3 +1,4 @@
+import { oneLine } from '../refs/text.ts';
 import { halt } from './blocks.ts';
 import { environmentOfFile, outsideRuns, unique } from './environments.ts';
 import { append, gitOut, has, read, runFiles, tool, write } from './io.ts';
@@ -14,6 +15,10 @@ const SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?
 
 type Consumers = { file: string; text: string; failed: boolean; files: string[] };
 
+type References = { text: string; files: string[] };
+
+const NO_REFERENCES: References = { text: '', files: [] };
+
 function consumersOf(run: Run, file: string): Consumers {
 	if (!has(run, file)) return { file, text: `${file}: deleted`, failed: false, files: [] };
 	const result = tool(run, ['./ctx.mjs', './context/ctx.ts'], ['--file', file, '--consumers']);
@@ -28,19 +33,28 @@ function withoutGenerated(run: Run, files: string[]): string[] {
 	return files.filter((file) => !generated.has(file));
 }
 
-function writeConsumerTests(run: Run, consumers: Consumers[]) {
+function referencesSince(run: Run, base: string): References {
+	if (run.binding.lsp === undefined) return NO_REFERENCES;
+	const result = tool(run, ['./refs.mjs', './refs.ts'], ['--changed', base, '--json']);
+	if (result.status === 0) return JSON.parse(result.stdout) as References;
+	return { text: `LSP unavailable: ${oneLine(result.stderr.replace(/^refs: /, ''))}`, files: [] };
+}
+
+const usersOf = (consumers: Consumers[], references: References) => unique([...consumers.flatMap((consumer) => consumer.files), ...references.files]);
+
+function writeConsumerTests(run: Run, users: string[]) {
 	if (has(run, BLAST_TESTS)) return;
-	const files = unique(consumers.flatMap((consumer) => consumer.files));
-	const tests = files.filter((file) => envOfTest(run, file) !== undefined && has(run, file));
+	const tests = users.filter((file) => envOfTest(run, file) !== undefined && has(run, file));
 	write(run, BLAST_TESTS, tests.map((file) => `${file}\n`).join(''));
 }
 
-function appendConsumers(run: Run, digests: string[], consumers: Consumers[]) {
+function appendConsumers(run: Run, digests: string[], consumers: Consumers[], references: References) {
 	if (digests.length === 0) return;
 	const body = [
 		BLAST_HEADING,
 		'Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.',
 		...(consumers.length === 0 ? ['N/A — the block changes no code'] : consumers.map((consumer) => consumer.text)),
+		...(references.text === '' ? [] : [references.text]),
 	].join('\n');
 	for (const digest of digests) append(run, digest, `\n${body}\n`);
 }
@@ -62,11 +76,11 @@ function isOutsideUse(run: Run, file: string): boolean {
 	return has(run, file) && environmentOfFile(run, file) !== undefined && envOfTest(run, file) === undefined && !isKindFile(run, file);
 }
 
-function needsAnswer(run: Run, base: string, changedFiles: string[], consumers: Consumers[]): boolean {
+function needsAnswer(run: Run, base: string, changedFiles: string[], { consumers, users }: { consumers: Consumers[]; users: string[] }): boolean {
 	const changed = consumers.map((consumer) => consumer.file);
 	if (!changed.some((file) => environmentOfFile(run, file) !== undefined)) return false;
 	if (run.binding.graph !== undefined || consumers.some((consumer) => consumer.failed)) return true;
-	const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changedFiles.includes(file));
+	const outside = users.filter((file) => !changedFiles.includes(file));
 	return outside.some((file) => isOutsideUse(run, file)) || removesCode(run, base, changed);
 }
 
@@ -77,10 +91,12 @@ export function blastRadius(run: Run) {
 	const base = blockStart(run);
 	const changedFiles = changedSince(run, base);
 	const consumers = withoutGenerated(run, changedFiles).map((file) => consumersOf(run, file));
-	writeConsumerTests(run, consumers);
-	appendConsumers(run, digests, consumers);
+	const references = referencesSince(run, base);
+	const users = usersOf(consumers, references);
+	writeConsumerTests(run, users);
+	appendConsumers(run, digests, consumers, references);
 	if (!undecided) return;
-	if (!needsAnswer(run, base, changedFiles, consumers)) return accept(run, UNASKED);
+	if (!needsAnswer(run, base, changedFiles, { consumers, users })) return accept(run, UNASKED);
 	halt(run, {
 		id: 'blast-radius',
 		title: `complete the blast radius in every digest, then write ${answerFile('blast')} with its ## Tests section`,

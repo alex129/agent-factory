@@ -41,3 +41,18 @@ export const functionSymbol = (name, [start, end]) => ({
 	kind: 'Function',
 	body_location: { start_line: start - 1, end_line: end - 1 },
 });
+
+const located = ([start, end]) => ({ start_line: start - 1, end_line: end - 1 });
+
+export const namespaceSymbol = (name, lines, classes) => ({
+	name_path: name,
+	kind: 'Module',
+	body_location: located(lines),
+	children: {
+		Class: classes.map(([className, classLines, methods]) => ({
+			name: className,
+			body_location: located(classLines),
+			children: { Method: methods.map(([method, methodLines]) => ({ name: method, body_location: located(methodLines) })) },
+		})),
+	},
+});

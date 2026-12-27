@@ -50,7 +50,11 @@ const tools = {
 		if (scenario.errors?.[relative_path]) return answer(scenario.errors[relative_path], true);
 		return answer(JSON.stringify(scenario.overview?.[relative_path] ?? {}));
 	},
-	find_symbol: ({ relative_path, name_path_pattern }) => answer(JSON.stringify(scenario.symbols?.[`${relative_path}#${name_path_pattern}`] ?? [])),
+	find_symbol: ({ relative_path, name_path_pattern }) => {
+		const key = `${relative_path}#${name_path_pattern}`;
+		if (scenario.symbolErrors?.[key]) return answer(scenario.symbolErrors[key], true);
+		return answer(JSON.stringify(scenario.symbols?.[key] ?? []));
+	},
 	find_referencing_symbols: findReferences,
 };
 

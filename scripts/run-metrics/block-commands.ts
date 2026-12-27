@@ -24,6 +24,7 @@ import {
 	WORKTREE_FLAG,
 } from './cli.ts';
 import { collectRunEvents, summarizeCollectedRun } from './collect.ts';
+import { REFS_LOG_NAME } from './lsp.ts';
 import { costsOfRun } from './pricing.ts';
 import { renderTokensTable } from './tokens-table.ts';
 import type { BlockInputs, Output, RunMetricsBlock } from './types.ts';
@@ -136,6 +137,7 @@ function runInputsOf({ operands, codex }: BlockArguments): BlockInputs {
 		metricsText: readOptionalText(metricsFile),
 		events: codex ? null : readEventsLog(log),
 		sessionLog: sessionLogBeside(metricsFile),
+		refsLog: readOptionalText(join(dirname(metricsFile), REFS_LOG_NAME)),
 		codex,
 	};
 }
