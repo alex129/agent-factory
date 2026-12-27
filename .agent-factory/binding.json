@@ -52,7 +52,10 @@
 				"pnpm harness:build",
 				"pnpm harness:check",
 				"pnpm fixture:build",
-				"pnpm test"
+				"NODE_OPTIONS=--test-shard=1/4 pnpm test",
+				"NODE_OPTIONS=--test-shard=2/4 pnpm test",
+				"NODE_OPTIONS=--test-shard=3/4 pnpm test",
+				"NODE_OPTIONS=--test-shard=4/4 pnpm test"
 			],
 			"unit": {
 				"files": [
@@ -69,13 +72,14 @@
 		"name": "Linear"
 	},
 	"harness_checks": [
-		"pnpm harness:build && pnpm harness:check && pnpm test",
+		"pnpm harness:build && pnpm harness:check && NODE_OPTIONS=--test-shard=4/4 pnpm test",
 		"pnpm biome lint harness scripts",
 		"pnpm harness:build && pnpm harness:check"
 	],
 	"tests": {
 		"support": [
-			"scripts/fixture-project.mjs"
+			"scripts/fixture-project.mjs",
+			"scripts/fixture-run/"
 		],
 		"ui_evidence_dir": "ui-evidence/",
 		"kinds": [],

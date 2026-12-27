@@ -53,6 +53,9 @@ environments:
       - pnpm harness:build
       - pnpm harness:check
       - pnpm fixture:build
+      - NODE_OPTIONS=--test-shard=1/4 pnpm test
+      - NODE_OPTIONS=--test-shard=2/4 pnpm test
+      - NODE_OPTIONS=--test-shard=3/4 pnpm test
     batch:
       green_batches: 1 dynamic
       strategy: Contract → red (node:test files next to the code) → Implementation → close
@@ -67,13 +70,14 @@ environments:
           - bin/*.test.mjs
           - scripts/**/*.test.mjs
           - evals/*.test.mjs
-        run: pnpm test
+        run: NODE_OPTIONS=--test-shard=4/4 pnpm test
         run_file: node --test <file>
         unit_projects: []
 
 tests:
   support:
     - scripts/fixture-project.mjs
+    - scripts/fixture-run/
   ui_evidence_dir: ui-evidence/
   verification:
     package_typecheck: node --check <file>
