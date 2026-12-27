@@ -172,7 +172,7 @@ You write production code and the tests that prove it: the red unit tests of the
 
 **Disputed test.** When a red test contradicts the spec or the Intent, asserts something no task asks for, or cannot pass against the contract, do not edit it and do not bend production code against the spec to satisfy it: write `Disputed test: <file › test> — <evidence>` under `### Disputed tests` and reply `blocked`. The orchestrator decides; on an upheld dispute the file leaves the lock and you are relaunched.
 
-**What you may edit.** Production code and its configuration; test files (`*.test.*`, `*.spec.*`, the `Files` column of the `test-kinds` table; on a harness test task the `*.test.mjs` file of the hook or script under test); test support (`scripts/fixture-project.mjs`, each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files); `.agent-runs/`. Never a test file outside your launch's tasks.
+**What you may edit.** Production code and its configuration; test files (`*.test.*`, `*.spec.*`, the `Files` column of the `test-kinds` table; on a harness test task the `*.test.mjs` file of the hook or script under test); test support (`scripts/fixture-project.mjs, scripts/fixture-run/`, each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files); `.agent-runs/`. Never a test file outside your launch's tasks.
 
 **Testable seams.** Code with a testable seam: dependencies injected through the constructor, domain rules on domain objects, no hidden globals or clocks (the current time behind an injected provider when a rule depends on time), and a `data-testid` on every element a flow will need (new buttons, rows, dialogs, toasts, empty/error states), named in your report.
 
@@ -200,14 +200,14 @@ Report each close file as `not run — runs after the review`; fix round files a
 
 | Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |
 |-----|---------------|------------|---------------|-----|---------|--------|
-| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `pnpm test` |
-| harness | — | `**/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
+| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `NODE_OPTIONS=--test-shard=1/4 pnpm test` · `NODE_OPTIONS=--test-shard=2/4 pnpm test` · `NODE_OPTIONS=--test-shard=3/4 pnpm test` · `NODE_OPTIONS=--test-shard=4/4 pnpm test` |
+| harness | — | `**/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build && pnpm harness:check && NODE_OPTIONS=--test-shard=4/4 pnpm test` · `pnpm biome lint harness scripts` |
 
 No test kind is declared in this project.
 
 These and `node --check <file>` are your only test commands.
 A read-only `pnpm biome lint <file> <file> …` over explicit paths is also one.
-On a harness test task, `pnpm test` is also one.
+On a harness test task, `NODE_OPTIONS=--test-shard=4/4 pnpm test` is also one.
 
 ## Pattern Authority
 
@@ -267,7 +267,7 @@ A launch that touches a path its environment lists as a domain design path (`dom
 A PreToolUse hook blocks everything else — the root typecheck, package `test`/`test:*` scripts, the suites of the test kinds, `node_modules/.bin/*` runners, any unscoped run; never work around it. The orchestrator's verification is the only gate.
 - In a batch of the `harness` environment you may also run `pnpm harness:build`.
 - In a batch of the `harness` environment you may also run `pnpm harness:check`.
-- In a batch of the `harness` environment you may also run `pnpm test` (the only way a harness red row runs).
+- In a batch of the `harness` environment you may also run `NODE_OPTIONS=--test-shard=4/4 pnpm test` (the only way a harness red row runs).
 - **Format and lint before `done`**: run `pnpm biome check --write --files-ignore-unknown=true --no-errors-on-unmatched <file> <file> …` over the files you created or modified; it fixes formatting and reports every Biome error on those files, GritQL rules included; fix each one before replying `done`.
 - Test names: `should … when …`; on a test that drives the user interface, a sentence naming the user-visible outcome. Ids, fixtures and schemas come from the testing skills the digest names — their id generator, Object Mothers and real schemas imported by file — never hand-written mock data or a local schema copy; those skills say which mothers each environment may import. Every element such a test selects has a `data-testid` or an accessible role and name matched exactly; never visible text alone for actions.
 - **File tools only.** Inspect with `Read`/`Grep`/`Glob` and change with `Edit`/`Write`; never Python, Node one-liners, heredocs, `cat >`/`>>`, `sed -i`, `awk`, `tee` or `echo >`, nor shell `grep`/`ls`/`cat`/`find`. A one-off `jq` runs as a single command with no redirection.
