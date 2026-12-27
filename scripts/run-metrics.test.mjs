@@ -3809,3 +3809,40 @@ describe('main context', () => {
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
 	});
 });
+
+describe('the lsp numbers of refs.jsonl', () => {
+	const records = [
+		{ form: 'symbols', symbols: 2, references: 5, newFiles: 1, empty: 0, ms: 1200, ok: true },
+		{ form: 'changed', symbols: 3, references: 4, newFiles: 2, empty: 2, ms: 800, ok: false },
+	];
+
+	function outputsWith(recordLines) {
+		return withTokensRun({ events: [] }, ({ log, metricsFile }) => {
+			if (recordLines !== null) writeFileSync(join(dirname(metricsFile), 'refs.jsonl'), recordLines.map((line) => `${line}\n`).join(''));
+			return {
+				block: runMain(['block', log, metricsFile], unreachableFetch),
+				section: runMain(['section', log, metricsFile], unreachableFetch),
+			};
+		});
+	}
+
+	test('should add the totals of the calls to the v5 block and one line to the section when refs.jsonl sits beside the metrics file', () => {
+		const { block, section } = outputsWith(records.map((record) => JSON.stringify(record)));
+
+		assert.equal(block.code, 0, block.stderr);
+		const parsed = parseRunMetrics(block.stdout);
+		assert.equal(parsed.v, 5);
+		assert.deepEqual(parsed.lsp, { calls: 2, failed: 1, symbols: 5, references: 9, newFiles: 3, empty: 2, ms: 2000 });
+		assert.deepEqual(
+			section.stdout.split('\n').filter((line) => line.startsWith('- LSP')),
+			['- LSP: llamadas=2, fallidas=1, símbolos=5, referencias=9, ficheros nuevos=3, respuestas vacías=2, tiempo=2000 ms'],
+		);
+	});
+
+	test('should add neither the lsp key nor the line when there is no refs.jsonl', () => {
+		const { block, section } = outputsWith(null);
+
+		assert.equal('lsp' in parseRunMetrics(block.stdout), false);
+		assert.doesNotMatch(section.stdout, /^- LSP/m);
+	});
+});
