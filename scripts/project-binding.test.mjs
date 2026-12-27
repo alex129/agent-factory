@@ -45,6 +45,7 @@ import {
 	findUnresolvedTokens,
 	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
+	optionalBindingKeys,
 	PROJECT_BINDING_FILE,
 	parseProjectBinding,
 	renderProjectBlocks,
@@ -563,6 +564,32 @@ describe('binding validation', () => {
 			{ value: undefined },
 		);
 	});
+});
+
+describe('the lsp section of the binding', () => {
+	const bindingWith = (lsp) => ({ ...rawRealBinding(), lsp });
+
+	test('should accept a list of languages under the optional key lsp', () => {
+		assert.ok(optionalBindingKeys().includes('lsp'), optionalBindingKeys().join(', '));
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(bindingWith({ languages: ['typescript', 'python'] }))),
+			{ value: undefined },
+		);
+	});
+
+	for (const [name, lsp, parts] of [
+		['an unknown key', { languages: ['typescript'], enabled: true }, ['lsp.enabled', 'is not a known key']],
+		['an empty list of languages', { languages: [] }, ['lsp.languages', 'must not be empty']],
+		['a blank language', { languages: [' '] }, ['lsp.languages', 'must not be empty']],
+		['no list of languages', {}, ['lsp.languages', 'is missing']],
+	]) {
+		test(`should refuse the binding naming the key when the lsp section has ${name}`, () => {
+			assertFailureNames(
+				failureMessage(() => validateProjectBinding(bindingWith(lsp))),
+				parts,
+			);
+		});
+	}
 });
 
 function declaredUnit() {

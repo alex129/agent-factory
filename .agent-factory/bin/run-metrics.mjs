@@ -8025,6 +8025,7 @@ var BINDING_SCHEMA = shape({
       covers: optional(STRING)
     })
   ),
+  lsp: optional(strictShape({ languages: { type: "list", of: { type: "string", nonEmpty: true }, nonEmpty: true } })),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -8595,6 +8596,22 @@ function summarizeCollectedRun(run) {
   };
 }
 
+// scripts/run-metrics/lsp.ts
+var REFS_LOG_NAME = "refs.jsonl";
+function lspTotalsOf(refsLog) {
+  const records = parseJsonLines(refsLog);
+  const total = (key) => records.reduce((sum, record) => sum + record[key], 0);
+  return {
+    calls: records.length,
+    failed: records.filter((record) => !record.ok).length,
+    symbols: total("symbols"),
+    references: total("references"),
+    newFiles: total("newFiles"),
+    empty: total("empty"),
+    ms: total("ms")
+  };
+}
+
 // scripts/run-metrics/metrics-file.ts
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "context", "harnessVersion"];
 var ENVIRONMENTS_KEY = "environments";
@@ -8801,7 +8818,7 @@ function nullReasonsOf(block, diffError) {
   if (block.diff === null) reasons.diff = diffError ?? NOT_MEASURED_REASON;
   return reasons;
 }
-function buildRunMetricsBlock({ metricsText, events, sessionLog, diff, diffError, codex }) {
+function buildRunMetricsBlock({ metricsText, events, sessionLog, refsLog, diff, diffError, codex }) {
   const metrics = parseMetricsFile(metricsText);
   const run = collectRunEvents({ events, sessionLog, metricsText, codex });
   const block = {
@@ -8819,7 +8836,8 @@ function buildRunMetricsBlock({ metricsText, events, sessionLog, diff, diffError
     counts: metrics.counts,
     rounds: metrics.rounds,
     diff: diff ?? null,
-    tokens: blockTokens(run)
+    tokens: blockTokens(run),
+    ...typeof refsLog === "string" ? { lsp: lspTotalsOf(refsLog) } : {}
   };
   return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null) };
 }
@@ -8947,8 +8965,12 @@ function diffLine(block) {
 function verdictLine(block) {
   return block.verdict === null ? `- Veredicto: ${absentValue(block.nullReasons.verdict)}` : `- Veredicto: ${block.verdict}`;
 }
+function lspLine({ calls, failed, symbols, references, newFiles, empty, ms }) {
+  return `- LSP: llamadas=${calls}, fallidas=${failed}, s\xEDmbolos=${symbols}, referencias=${references}, ficheros nuevos=${newFiles}, respuestas vac\xEDas=${empty}, tiempo=${ms} ms`;
+}
 function bulletLines(block) {
-  return [harnessVersionLine(block), countersLine(block), diffLine(block), verdictLine(block)].join("\n");
+  const lsp = block.lsp === void 0 ? [] : [lspLine(block.lsp)];
+  return [harnessVersionLine(block), countersLine(block), diffLine(block), verdictLine(block), ...lsp].join("\n");
 }
 function roleModelParts(tokens, costs) {
   if (!Array.isArray(tokens.byRoleModel) || tokens.byRoleModel.length === 0) return [];
@@ -9078,6 +9100,7 @@ function runInputsOf({ operands, codex }) {
     metricsText: readOptionalText(metricsFile),
     events: codex ? null : readEventsLog(log),
     sessionLog: sessionLogBeside(metricsFile),
+    refsLog: readOptionalText(join2(dirname(metricsFile), REFS_LOG_NAME)),
     codex
   };
 }

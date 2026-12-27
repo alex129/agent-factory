@@ -113,6 +113,7 @@ function fullBinding() {
 		covers: 'src/',
 	};
 	binding.role_skills = { reviewer: [] };
+	binding.lsp = { languages: ['typescript'] };
 	return binding;
 }
 
@@ -234,6 +235,32 @@ describe('the code graph in the generated text', () => {
 	test('should keep the Graph section of the review core when the binding has a graph section', async () => {
 		const files = generatedFiles(await projectWith(fullBinding()));
 		assert.ok(/^## Graph$/m.test(fileAt(files, '.claude/agents/reviewer.md')));
+	});
+});
+
+const namingReferences = async (binding) =>
+	generatedFiles(await projectWith(binding))
+		.filter((file) => file.text.includes('refs.mjs'))
+		.map((file) => file.path);
+
+describe('the references command in the generated text', () => {
+	test('should name refs.mjs in no generated file when the binding has no lsp section', async () => {
+		const binding = fullBinding();
+		delete binding.lsp;
+
+		assert.deepEqual(await namingReferences(binding), []);
+	});
+
+	test('should name refs.mjs to the roles that run it when the binding has an lsp section', async () => {
+		const named = await namingReferences(fullBinding());
+
+		for (const path of [
+			'.claude/agents/orchestrator.md',
+			'.claude/agents/finding-verifier.md',
+			'.claude/agent-modes/orchestrator/steps/plan.md',
+			'.claude/agent-modes/orchestrator/steps/blast-radius.md',
+		])
+			assert.ok(named.includes(path), `${path} does not name refs.mjs: ${named.join(', ')}`);
 	});
 });
 

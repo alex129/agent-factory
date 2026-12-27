@@ -54,6 +54,7 @@ A `(red)` or `(close)` task is never a green batch.
 {{project-if:graph}} - Inspect files with `Grep`, `Glob` and `Read`, never shell `grep`/`ls`/`cat`/`find`/`echo`; Bash is for project commands, read-only `git`, what a step names and `graphify explain`/`path`/`affected`/install, never a verification command.
 {{project-unless:graph}} - Inspect files with `Grep`, `Glob` and `Read`, never shell `grep`/`ls`/`cat`/`find`/`echo`; Bash is for project commands, read-only `git` and what a step names, never a verification command.
 {{project-if:graph.setup}} - Bash also runs the graph restore command `{{project:graph.setup}}`.
+{{project-if:lsp}} - Bash also runs `node .agent-factory/bin/refs.mjs <file>#<symbol>`, the first query for «who uses this symbol»; Grep when it fails.
 - Query the tracker only with `fields` listing what you use, and `{{project:ci.forge_cli}} api` only with a `--jq` projection.
 - A binding operation that names a tool (`{{project:tracker.read}}`, `{{project:tracker.set_state}}`) the session lacks: use the tool whose name ends with the same operation on the {{project:tracker.name}} server. If none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`.
 - No work beyond the tasks and fix lists. Load no imported third-party design guide.
