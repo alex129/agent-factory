@@ -1,9 +1,10 @@
 import { finalRunLine } from './final-run.ts';
 import { homedir } from 'node:os';
 import { METRICS, RUNS } from '../run-state/record.ts';
+import { parseMetricsFile } from '../run-metrics/metrics-file.ts';
 import { template } from './blocks.ts';
 import { environmentOfFile, unique } from './environments.ts';
-import { gitOut, has, read, runFiles, tool, write } from './io.ts';
+import { gitOut, has, metrics, read, runFiles, tool, write } from './io.ts';
 import { launchMissing } from './launches.ts';
 import { digestOf, PLAN, RESULT, SUMMARY } from './paths.ts';
 import { requiredPlan } from './plan.ts';
@@ -132,7 +133,7 @@ export function writeResult(run: Run, { stop, end }: Ending) {
 		'- Change: none',
 		`- **Base**: ${baseBranch(run)}`,
 		`- **Push target**: ${branch}`,
-		`- Block verdict: ${verdictLabel(stop, end)}`,
+		`- Block verdict: ${verdictLabel(stop, end)} (rounds: ${parseMetricsFile(metrics(run)).counts.reviewRounds})`,
 		`Final run: ${finalRunLine(run)}`,
 		'## Commits',
 		run.afterApproval ? run.afterPanel.join('\n') || 'None' : 'None',

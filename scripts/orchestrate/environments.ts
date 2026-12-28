@@ -14,7 +14,7 @@ export const environment = (run: Run, id: string) => environmentsOf(run.binding)
 
 const isRoot = (path: string) => ['.', './'].includes(posix.normalize(path));
 
-const isUnder = (path: string, file: string) => file === path || file.startsWith(path.endsWith('/') ? path : `${path}/`);
+export const isUnder = (path: string, file: string) => file === path || file.startsWith(path.endsWith('/') ? path : `${path}/`);
 
 const isInRepository = (file: string) => !file.startsWith('/') && !file.startsWith('../');
 

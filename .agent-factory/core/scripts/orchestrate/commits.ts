@@ -1,10 +1,11 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { runRecord } from '../../hooks/lib/run-record.ts';
 import { git, headSha } from '../run-state/git.ts';
 import { RUNS } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { halt } from './blocks.ts';
-import { environmentOfFile, outsideRuns, owns } from './environments.ts';
+import { environmentOfFile, isUnder, outsideRuns, owns } from './environments.ts';
 import { gitOut, has } from './io.ts';
 import { resumed } from './launches.ts';
 import { blockStart, currentBranchName } from './repository.ts';
@@ -81,7 +82,9 @@ export function launchCommits(run: Run, env: string, messages: string[]): string
 export type CommitPoint = { env: string; envs: string[]; held: string[]; entry: Entry; batch: string; phase: string; name: string };
 
 function registerCrossing(run: Run, { env, envs, entry, batch }: CommitPoint, files: string[]) {
-	const foreign = files.filter((file) => environmentOfFile(run, file) !== undefined && !owns(run, envs, file));
+	const { allowed } = runRecord(run.cwd);
+	const permitted = (file: string) => allowed.some((path) => isUnder(path, file));
+	const foreign = files.filter((file) => environmentOfFile(run, file) !== undefined && !owns(run, envs, file) && !permitted(file));
 	if (foreign.length > 0) register(run, 'decision', `${subject(entry, batch)} [${env}] holds files of another environment: ${foreign.join(', ')}`);
 }
 
