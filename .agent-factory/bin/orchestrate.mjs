@@ -8126,6 +8126,7 @@ var answerFile = (name) => `${RUNS}/answer_${name}.md`;
 var lockFile = (env) => `${RUNS}/red-lock_${env}.md`;
 var digestOf = (change, env) => `${RUNS}/digest_${change}_${env}.md`;
 var designIndex = (change) => `${RUNS}/design_${change}/index.md`;
+var FIX_NUMBERS = `${RUNS}/fix-numbers_none.md`;
 
 // scripts/orchestrate/io.ts
 var read = (run, path6) => readText(join2(run.cwd, path6));
@@ -9610,6 +9611,32 @@ function buildDist(run, number) {
   throw failure(run, command, log);
 }
 
+// scripts/orchestrate/fix-numbers.ts
+var FAMILIES = {
+  fix: / — fix(?: (\d+)b?|(\d+)b?-tests) \([^()]*\)$/gm,
+  "fix after approval": / — fix after approval (\d+) \([^()]*\)$/gm,
+  "fix-tests": / — fix-tests(\d+) \([^()]*\)$/gm
+};
+var highest = (text, pattern) => Math.max(0, ...[...text.matchAll(pattern)].map((match) => Number(match[1] ?? match[2])));
+function nextFree(run, family, given) {
+  const subjects = gitOut(run, "log", "--format=%s", `${blockStart(run)}..HEAD`);
+  return Math.max(highest(subjects, FAMILIES[family]), highest(given.join("\n"), new RegExp(`^${family} \\d+ (\\d+)$`, "gm"))) + 1;
+}
+function fixNumber(run, family, round) {
+  const branch = `branch ${currentBranchName(run)}`;
+  const [header, ...lines] = read(run, FIX_NUMBERS).split("\n");
+  const given = header === branch ? lines.filter(Boolean) : [];
+  const key = `${family} ${round} `;
+  const resume = resumed(run);
+  const kept = resume ? given.find((line) => line.startsWith(key)) : void 0;
+  if (kept !== void 0) return Number(kept.slice(key.length));
+  const number = resume ? nextFree(run, family, given) : round;
+  const others = given.filter((line) => !line.startsWith(key));
+  write(run, FIX_NUMBERS, `${[branch, ...others, `${key}${number}`].join("\n")}
+`);
+  return number;
+}
+
 // scripts/orchestrate/verification.ts
 function presentFiles(run) {
   const files = unique(run.files);
@@ -9752,11 +9779,12 @@ function retry(run, { number, broken, reports }) {
     return testFailureSlot(run, { name, stem: name, env, runNumber: number, reports });
   });
   const entry2 = lastEntry(run);
+  const batch = `fix-tests${fixNumber(run, "fix-tests", number)}`;
   return developers(
     run,
     { id: "fix-tests", title: `verification run ${number} failed: one retry` },
     slots,
-    (result) => acceptDeveloper(run, result, { entry: entry2, batch: `fix-tests${number}`, phase: "fix-tests" })
+    (result) => acceptDeveloper(run, result, { entry: entry2, batch, phase: "fix-tests" })
   );
 }
 function verifyWithRetry(run, envs, label) {
@@ -9806,23 +9834,23 @@ function filesOfRound(run, label) {
     });
   return unique([...kindFiles(run, unique(run.files)), ...chosenFiles(run, answer)]);
 }
-function fixFailedRun(run, { label, envs }, report) {
+function fixFailedRun(run, { label, envs }, batch, report) {
   const slot = testFailureSlot(run, { name: `${label}-tests`, stem: `${label}-tests`, env: envs[0], runNumber: 1, reports: [report] });
   developers(
     run,
     { id: "fix-tests", title: `the run of ${label} failed` },
     [{ ...slot, owned: envs }],
-    (result) => acceptDeveloper(run, result, { entry: lastEntry(run), batch: `${label}-tests`, phase: "fix-tests" })
+    (result) => acceptDeveloper(run, result, { entry: lastEntry(run), batch: `${batch.replace(" ", "")}-tests`, phase: "fix-tests" })
   );
 }
-function finalRunOfRound(run, label) {
+function finalRunOfRound(run, { label, batch }) {
   const files = filesOfRound(run, label);
   if (files.length === 0) return;
   const round = { label, envs: environmentsTouched(run, files) };
   launchMissing(run, { id: "fix-round-run", title: `test kind run of ${label}` }, [finalLaunch(run, round, 1, files)]);
   const first = finalLaunch(run, round, 1, files).report;
   if (failedRows(read(run, first)).length === 0) return;
-  fixFailedRun(run, round, first);
+  fixFailedRun(run, round, batch, first);
   const rerun = finalLaunch(run, round, 2, failedFiles(read(run, first), files));
   launchMissing(run, { id: "fix-round-run", title: `re-run of the failed files of ${label}` }, [rerun]);
 }
@@ -10581,7 +10609,8 @@ function deliver(run, state) {
   run.afterApproval = true;
   state.fixedAfterDelivery = !/^Relaunch\b/m.test(read(run, answer));
   if (!state.fixedAfterDelivery) return;
-  const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
+  const batch = `fix after approval ${fixNumber(run, "fix after approval", turn)}`;
+  const fix = { label: `handback${turn}`, batch, source: launched.report, listPath: answer, findings: [] };
   const done = fixRound(run, fix);
   const excluded = run.binding.ci.review_excluded_paths ?? [];
   const reviewable = done.files.filter((file) => !excluded.some((glob) => posix9.matchesGlob(file, glob)));
@@ -11277,7 +11306,7 @@ function nothingToFix(waits, verdict) {
 }
 function fixed(run, fix) {
   const done = fixRound(run, fix);
-  finalRunOfRound(run, fix.label);
+  finalRunOfRound(run, fix);
   return done.snapshot;
 }
 function applyFixes(run, reviewed) {
@@ -11287,10 +11316,11 @@ function applyFixes(run, reviewed) {
   const waits = openDoubts(metrics(run)).length > 0 && !criticalFixed;
   const answered = fixList(`r${round}b`);
   if (ids.length === 0 && !has(run, answered)) return nothingToFix(waits, verdict);
-  const fix = { label: `fix${round}`, batch: `fix ${round}`, source: `${RUNS}/review_none.md`, listPath, findings };
+  const number = fixNumber(run, "fix", round);
+  const fix = { label: `fix${round}`, batch: `fix ${number}`, source: `${RUNS}/review_none.md`, listPath, findings };
   const snapshot = ids.length > 0 ? fixed(run, fix) : null;
   if (has(run, answered)) {
-    const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${round}b`, listPath: answered });
+    const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${number}b`, listPath: answered });
     return { snapshot: snapshot ?? again };
   }
   if (verdict === "APPROVED") return { end: approvedEnd(run) };

@@ -68,21 +68,21 @@ function filesOfRound(run: Run, label: string): string[] {
 	return unique([...kindFiles(run, unique(run.files)), ...chosenFiles(run, answer)]);
 }
 
-function fixFailedRun(run: Run, { label, envs }: FinalRun, report: string) {
+function fixFailedRun(run: Run, { label, envs }: FinalRun, batch: string, report: string) {
 	const slot = testFailureSlot(run, { name: `${label}-tests`, stem: `${label}-tests`, env: envs[0], runNumber: 1, reports: [report] });
 	developers(run, { id: 'fix-tests', title: `the run of ${label} failed` }, [{ ...slot, owned: envs }], (result) =>
-		acceptDeveloper(run, result, { entry: lastEntry(run), batch: `${label}-tests`, phase: 'fix-tests' }),
+		acceptDeveloper(run, result, { entry: lastEntry(run), batch: `${batch.replace(' ', '')}-tests`, phase: 'fix-tests' }),
 	);
 }
 
-export function finalRunOfRound(run: Run, label: string) {
+export function finalRunOfRound(run: Run, { label, batch }: { label: string; batch: string }) {
 	const files = filesOfRound(run, label);
 	if (files.length === 0) return;
 	const round = { label, envs: environmentsTouched(run, files) };
 	launchMissing(run, { id: 'fix-round-run', title: `test kind run of ${label}` }, [finalLaunch(run, round, 1, files)]);
 	const first = finalLaunch(run, round, 1, files).report;
 	if (failedRows(read(run, first)).length === 0) return;
-	fixFailedRun(run, round, first);
+	fixFailedRun(run, round, batch, first);
 	const rerun = finalLaunch(run, round, 2, failedFiles(read(run, first), files));
 	launchMissing(run, { id: 'fix-round-run', title: `re-run of the failed files of ${label}` }, [rerun]);
 }

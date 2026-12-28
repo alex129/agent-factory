@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -68,6 +68,7 @@ import { main as runState } from './run-state.ts';
 
 const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.ts');
 const OTHER_RED_FILE = 'apps/api/src/orders/tax.test.ts';
+const TAX_FILE = 'apps/api/src/orders/tax.ts';
 
 after(() => disposeFixtureProjects());
 
@@ -82,6 +83,73 @@ function resume(run) {
 	const identity = metricsOf(run).filter((line) => /^(issue|size|environments|context|harnessVersion) /.test(line));
 	const result = runState(['init', '--resume', ...identity.map((line) => line.replace(' ', '='))], { cwd: run.root, now: NOW });
 	assert.equal(result.code, 0, result.stderr);
+}
+
+const KEPT_BY_A_NEW_SESSION = /^(metrics|plan|digest)_/;
+
+function resumeInNewContainer(run) {
+	for (const name of readdirSync(join(run.root, '.agent-runs'))) {
+		if (!KEPT_BY_A_NEW_SESSION.test(name)) rmSync(join(run.root, '.agent-runs', name), { recursive: true, force: true });
+	}
+	resume(run);
+}
+
+const confirmed = (...ids) =>
+	`Status: done\n\n\`\`\`json verdicts\n${JSON.stringify(ids.map((id) => ({ id, verdict: 'CONFIRMED', reason: 'reproduced' })))}\n\`\`\`\n`;
+
+const CONFIRMED = confirmed('F1');
+
+const fixSubject = (batch) => `feat(orders): order total — ${batch} (EVAL-1)`;
+
+const subjectsOfFixes = (run) =>
+	git(run.root, 'log', '--reverse', '--format=%s')
+		.split('\n')
+		.filter((line) => / — fix/.test(line));
+
+function fixFindings(run, list, changes, id = 'F1') {
+	write(run.root, `.agent-runs/fixlist_${list}.md`, `- ${id} apply the tax\n`);
+	const launch = launchOf(okNext(run), 'developer');
+	for (const [file, value] of Object.entries(changes)) write(run.root, file, `export const total = ${value};\n`);
+	submit(run, launch, fixReport());
+	return okNext(run);
+}
+
+function fixBothLists(run, value) {
+	write(run.root, '.agent-runs/fixlist_r1b.md', '- F1 round the tax\n');
+	const first = fixFindings(run, 'r1', { [PRODUCTION]: value });
+	verifyReport(run, launchOf(first, 'verify-runner'), 'PASS');
+	const launch = launchOf(okNext(run), 'developer');
+	write(run.root, PRODUCTION, `export const total = ${value + 1};\n`);
+	submit(run, launch, fixReport());
+	okNext(run);
+}
+
+function replayCycle(run) {
+	submit(run, launchOf(okNext(run), 'developer'), cycleReport());
+	return okNext(run);
+}
+
+function reviewResumedBlock(run) {
+	verifyReport(run, launchOf(replayCycle(run), 'verify-runner'), 'PASS');
+	submit(run, launchOf(okNext(run), 'reviewer'), reviewReport([finding('CRITICAL')]));
+	submit(run, launchOf(okNext(run), 'finding-verifier'), CONFIRMED);
+	okNext(run);
+}
+
+function deliverResumedBlock(run) {
+	verifyReport(run, launchOf(replayCycle(run), 'verify-runner'), 'PASS');
+	submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+	okNext(run);
+	const { launch } = delivering({ run });
+	submit(run, launch, 'Status: done\n\n## Delivery\n');
+	okNext(run);
+}
+
+function fixFailedVerification(run, result, value) {
+	const launch = launchOf(result, 'developer');
+	write(run.root, PRODUCTION, `export const total = ${value};\n`);
+	submit(run, launch, fixReport());
+	okNext(run);
 }
 
 describe('next: plan and first launch', () => {
@@ -650,6 +718,140 @@ describe('next: what a sub-agent declares', () => {
 
 		assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
 		assert.equal(git(run.root, 'diff', '--name-only'), PRODUCTION);
+	});
+
+	test('should commit the fix of the first review round as fix 2 when a run resumed in a new container finds fix 1 on the branch', () => {
+		const { run } = changesRequested();
+		fixFindings(run, 'r1', { [PRODUCTION]: 2 });
+		resumeInNewContainer(run);
+		reviewResumedBlock(run);
+
+		fixFindings(run, 'r1', { [PRODUCTION]: 3 });
+
+		assert.deepEqual(subjectsOfFixes(run), [fixSubject('fix 1'), fixSubject('fix 2')]);
+		assert.equal(git(run.root, 'status', '--porcelain', '--', PRODUCTION), '');
+	});
+
+	test('should commit the second fix of a round as fix 2b when the branch already has fix 1 and fix 1b', () => {
+		const { run } = changesRequested();
+		fixBothLists(run, 2);
+		resumeInNewContainer(run);
+		reviewResumedBlock(run);
+
+		fixBothLists(run, 4);
+
+		assert.deepEqual(subjectsOfFixes(run), ['fix 1', 'fix 1b', 'fix 2', 'fix 2b'].map(fixSubject));
+	});
+
+	test('should commit the fix after approval as fix after approval 2 when the branch already has the first one', () => {
+		const { run } = delivered('done');
+		requestChange(run);
+		okNext(run);
+		resumeInNewContainer(run);
+		deliverResumedBlock(run);
+
+		requestChange(run, TAX_FILE);
+
+		assert.deepEqual(subjectsOfFixes(run), ['fix after approval 1', 'fix after approval 2'].map(fixSubject));
+	});
+
+	test('should commit the fix of a failed verification as fix-tests2 when the branch already has fix-tests1', () => {
+		const { run, result } = verified('FAIL');
+		fixFailedVerification(run, result, 2);
+		resumeInNewContainer(run);
+		const resumedResult = replayCycle(run);
+		verifyReport(run, launchOf(resumedResult, 'verify-runner'), 'FAIL');
+
+		fixFailedVerification(run, okNext(run), 3);
+
+		assert.deepEqual(subjectsOfFixes(run), ['fix-tests1', 'fix-tests2'].map(fixSubject));
+	});
+
+	test('should keep calling a round fix 2 when next runs again after its commit', () => {
+		const { run } = changesRequested();
+		fixFindings(run, 'r1', { [PRODUCTION]: 2 });
+		resumeInNewContainer(run);
+		reviewResumedBlock(run);
+		fixFindings(run, 'r1', { [TAX_FILE]: 3 });
+
+		const again = okNext(run);
+
+		assert.match(launchText(run, again, 'verify-runner'), new RegExp(TAX_FILE));
+		assert.deepEqual(subjectsOfFixes(run), [fixSubject('fix 1'), fixSubject('fix 2')]);
+	});
+
+	test('should commit a round with a free number when another session committed one after the resume', () => {
+		const { run } = changesRequested();
+		fixFindings(run, 'r1', { [PRODUCTION]: 2 });
+		resumeInNewContainer(run);
+		reviewResumedBlock(run);
+		const verification = fixFindings(run, 'r1', { [PRODUCTION]: 3 });
+		git(run.root, 'commit', '--quiet', '--allow-empty', '-m', fixSubject('fix 3'), '-m', 'Agent-Environment: backend');
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport([finding('CRITICAL')]));
+		submit(run, launchOf(okNext(run), 'finding-verifier'), confirmed('F2'));
+		okNext(run);
+
+		fixFindings(run, 'r2', { [PRODUCTION]: 4 }, 'F2');
+
+		assert.deepEqual(subjectsOfFixes(run), ['fix 1', 'fix 2', 'fix 3', 'fix 4'].map(fixSubject));
+		assert.equal(git(run.root, 'status', '--porcelain', '--', PRODUCTION), '');
+	});
+
+	test('should create no second commit and leave later edits in the worktree when a resume in the same container finds its fix', () => {
+		const { run } = changesRequested();
+		fixFindings(run, 'r1', { [PRODUCTION]: 2 });
+		const head = git(run.root, 'rev-parse', 'HEAD');
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		resume(run);
+
+		okNext(run);
+
+		assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+		assert.equal(git(run.root, 'diff', '--name-only'), PRODUCTION);
+	});
+
+	test('should name the fix of the second round fix 2 when the first round made no commit and the run is not resumed', () => {
+		const { run } = changesRequested();
+		fixFindings(run, 'r1', {});
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport([finding('CRITICAL')]));
+		submit(run, launchOf(okNext(run), 'finding-verifier'), confirmed('F2'));
+		okNext(run);
+
+		fixFindings(run, 'r2', { [PRODUCTION]: 2 }, 'F2');
+
+		assert.deepEqual(subjectsOfFixes(run), [fixSubject('fix 2')]);
+	});
+
+	test('should give both environments of a round the same number when a resumed run fixes it', () => {
+		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
+		write(run.root, EXISTING, 'export const legacy = 1;\n');
+		git(run.root, 'add', '--', EXISTING);
+		git(run.root, 'commit', '--quiet', '-m', fixSubject('fix 1'), '-m', 'Agent-Environment: backend');
+		resumeInNewContainer(run);
+		const [backend, web] = launchesOf(okNext(run).stdout);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		submit(run, web, cycleReport({ created: [WEB_FILE] }));
+		for (const launch of launchesOf(okNext(run).stdout)) verifyReport(run, launch, 'PASS');
+		const findings = [
+			finding('CRITICAL'),
+			finding('CRITICAL', { file: WEB_FILE, claim: 'the web total ignores the tax', evidence: 'web total.ts returns a constant' }),
+		];
+		for (const launch of launchesOf(okNext(run).stdout)) submit(run, launch, reviewReport(findings));
+		submit(run, launchOf(okNext(run), 'finding-verifier'), confirmed('F1', 'F2'));
+		okNext(run);
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n- F2 apply the tax\n');
+		const fixes = launchesOf(okNext(run).stdout);
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		write(run.root, WEB_FILE, 'export const total = 2;\n');
+		for (const launch of fixes) submit(run, launch, fixReport());
+
+		okNext(run);
+
+		assert.deepEqual(subjectsOfFixes(run), ['fix 1', 'fix 2', 'fix 2'].map(fixSubject));
 	});
 
 	test('should commit the finished environment that is not on the branch yet when another one with the same subject is', () => {
@@ -1667,6 +1869,68 @@ describe('a final run of a fix round', () => {
 				.split('\n')
 				.filter((line) => line.startsWith('- ')),
 		};
+	}
+
+	test('should commit the test kind fix of a round when a resumed run finds fix1-tests on the branch', () => {
+		const run = createRun({ binding: integration });
+		write(run.root, EXISTING, 'export const legacy = 1;\n');
+		git(run.root, 'add', '--', EXISTING);
+		git(run.root, 'commit', '--quiet', '-m', fixSubject('fix1-tests'), '-m', 'Agent-Environment: backend');
+		resumeInNewContainer(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		reviewResumedBlock(run);
+		write(run.root, FAILING, 'export const value = 1;\n');
+		const verification = fixFindings(run, 'r1', { [PRODUCTION]: 2 });
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		okNext(run);
+		write(run.root, '.agent-runs/answer_run_fix1.md', `${FAILING}\n`);
+		finalReport(run, launchOf(okNext(run), 'verify-runner'), REPORTED);
+		const tests = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		submit(run, tests, fixReport());
+
+		okNext(run);
+
+		assert.deepEqual(subjectsOfFixes(run), ['fix1-tests', 'fix 2', 'fix2-tests'].map(fixSubject));
+		assert.equal(git(run.root, 'status', '--porcelain', '--', PRODUCTION), '');
+	});
+
+	function fixWithFailingKindRun(run, developer, label, value) {
+		write(run.root, PRODUCTION, `export const total = ${value};\n`);
+		submit(run, developer, fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		okNext(run);
+		write(run.root, `.agent-runs/answer_run_${label}.md`, `${FAILING}\n`);
+		finalReport(run, launchOf(okNext(run), 'verify-runner'), REPORTED);
+		const tests = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, `export const total = ${value + 1};\n`);
+		submit(run, tests, fixReport());
+		return okNext(run);
+	}
+
+	const bothFixes = [
+		['fix1-tests and fix1b-tests', false, ['fix 1', 'fix1-tests', 'fix 1b', 'fix1b-tests']],
+		['fix2-tests and fix2b-tests', true, ['fix1-tests', 'fix 2', 'fix2-tests', 'fix 2b', 'fix2b-tests']],
+	];
+	for (const [subjects, isResumed, expected] of bothFixes) {
+		test(`should name the test kind fixes of both fixes of a round ${subjects} when the run ${isResumed ? 'is' : 'is not'} resumed`, () => {
+			const run = createRun({ binding: integration });
+			if (isResumed) {
+				git(run.root, 'commit', '--quiet', '--allow-empty', '-m', fixSubject('fix1-tests'), '-m', 'Agent-Environment: backend');
+				resumeInNewContainer(run);
+			}
+			write(run.root, PRODUCTION, 'export const total = 1;\n');
+			reviewResumedBlock(run);
+			write(run.root, FAILING, 'export const value = 1;\n');
+			write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+			write(run.root, '.agent-runs/fixlist_r1b.md', '- F1 round the tax\n');
+			const rerun = fixWithFailingKindRun(run, launchOf(okNext(run), 'developer'), 'fix1', 2);
+			verifyReport(run, launchOf(rerun, 'verify-runner'), 'PASS');
+
+			fixWithFailingKindRun(run, launchOf(okNext(run), 'developer'), 'fix1b', 4);
+
+			assert.deepEqual(subjectsOfFixes(run), expected.map(fixSubject));
+		});
 	}
 
 	test('should delete no capture before the run of a review round or its failed-only re-run when the evidence branch is set', () => {
