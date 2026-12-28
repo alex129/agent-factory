@@ -8277,6 +8277,9 @@ function buildLines(root, command) {
   const code = exitOf(root, command);
   return code === 0 ? [] : [`dist_build: fails \u2014 ${command} (exit ${code})`];
 }
+function undecidedEvidenceLines(environments) {
+  return environments.filter(({ ui, tests }) => ui?.source && ui.captures !== false && !tests.some(({ captures }) => captures)).map(({ id }) => `${id}: UI evidence not decided \u2014 declare a test kind with captures: true, or ui.captures: false`);
+}
 function main(_argv, { cwd }) {
   const binding = loadProjectBinding(cwd);
   const built = buildLines(cwd, binding.tests?.verification?.dist_build);
@@ -8287,7 +8290,8 @@ function main(_argv, { cwd }) {
     const file = testFileOf(environment, files, ownerOf);
     return [file === void 0 ? { text: `${environment.id}: no test file yet`, failed: false } : probeForms(cwd, environment, file)];
   });
-  const stdout = [...built, ...probed.map(({ text }) => text)].map((line) => `${line}
+  const undecided = undecidedEvidenceLines(binding.environments);
+  const stdout = [...built, ...probed.map(({ text }) => text), ...undecided].map((line) => `${line}
 `).join("");
   return { code: probed.some(({ failed }) => failed) ? 1 : 0, stdout, stderr: "" };
 }

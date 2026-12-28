@@ -13,14 +13,22 @@ const RUNNER = `import { readFileSync } from 'node:fs';
 for (const file of process.argv.slice(2)) if (readFileSync(file, 'utf8').includes(')))')) process.exit(1);
 `;
 
-function probe({ unit, verification = {} }) {
+const kind = (captures) => ({
+	id: 'ui-evidence',
+	files: ['pkg/**/*.evidence.js'],
+	skill: 'ui-evidence',
+	run_file: 'node tools/run.mjs <file>',
+	captures,
+	in_session: false,
+});
+
+function probe({ unit, ui, kinds = [], verification = {} }) {
 	const root = createProjectWithoutCore();
 	const file = join(root, 'harness', 'project.yaml');
 	const binding = parseYaml(readFileSync(file, 'utf8'));
 	const template = binding.environments.find((entry) => entry.id === 'backend');
-	binding.environments = [
-		{ ...template, id: 'a', label: 'a', paths: ['pkg/'], checks: [], tests: [{ id: 'unit', files: ['pkg/**/*.js'], ...unit }] },
-	];
+	const tests = [...(unit === undefined ? [] : [{ id: 'unit', files: ['pkg/**/*.js'], ...unit }]), ...kinds];
+	binding.environments = [{ ...template, id: 'a', label: 'a', paths: ['pkg/'], checks: [], ui, tests }];
 	Object.assign(binding.tests.verification, verification);
 	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
 	for (const [path, text] of Object.entries({ 'tools/run.mjs': RUNNER, 'pkg/src/z.test.js': 'export const value = 1;\n' })) {
@@ -45,4 +53,37 @@ describe('the report of probe-tests', () => {
 		assert.match(result.stdout, /^dist_build: fails — exit 4 \(exit 4\)$/m);
 		assert.match(result.stdout, /^a: ok\b/m);
 	});
+});
+
+describe('the UI evidence line of probe-tests', () => {
+	const UNDECIDED = /^a: UI evidence not decided\b.*test kind with captures: true.*ui\.captures: false.*$/m;
+	const passing = { run_file: 'node tools/run.mjs <file>' };
+	const failing = { run_file: 'node tools/missing.mjs <file>' };
+
+	for (const [name, options, code] of [
+		['has no captures kind and no ui.captures', { unit: passing }, 0],
+		['has only a test kind that does not capture', { unit: passing, kinds: [kind(false)] }, 0],
+		['has no unit test', {}, 0],
+		['has a failing unit file command', { unit: failing }, 1],
+	]) {
+		test(`should say the UI evidence is not decided when a UI environment ${name}`, () => {
+			const result = probe({ ui: { source: 'pkg/src' }, ...options });
+
+			assert.match(result.stdout, UNDECIDED);
+			assert.equal(result.code, code, result.stdout);
+		});
+	}
+
+	for (const [name, options] of [
+		['has a test kind that captures', { ui: { source: 'pkg/src' }, kinds: [kind(true)] }],
+		['declares ui.captures: false', { ui: { source: 'pkg/src', captures: false } }],
+		['has no ui.source', {}],
+	]) {
+		test(`should print no UI evidence line when the environment ${name}`, () => {
+			const result = probe({ unit: passing, ...options });
+
+			assert.doesNotMatch(result.stdout, /UI evidence/);
+			assert.equal(result.code, 0, result.stdout);
+		});
+	}
 });
