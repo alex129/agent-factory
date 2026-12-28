@@ -7,6 +7,7 @@ import { isChecked, uncoveredTests } from './coverage.ts';
 import { acceptDeveloper, developers } from './developers.ts';
 import { buildDist } from './dist-build.ts';
 import { environmentOfFile, unique } from './environments.ts';
+import { fixNumber } from './fix-numbers.ts';
 import { digested, has, metrics, read } from './io.ts';
 import { launchMissing } from './launches.ts';
 import { envOfTest, listedTests, unitOf } from './listed-tests.ts';
@@ -181,8 +182,9 @@ function retry(run: Run, { number, broken, reports }: Outcome): string[] {
 		return testFailureSlot(run, { name, stem: name, env, runNumber: number, reports });
 	});
 	const entry = lastEntry(run);
+	const batch = `fix-tests${fixNumber(run, 'fix-tests', number)}`;
 	return developers(run, { id: 'fix-tests', title: `verification run ${number} failed: one retry` }, slots, (result) =>
-		acceptDeveloper(run, result, { entry, batch: `fix-tests${number}`, phase: 'fix-tests' }),
+		acceptDeveloper(run, result, { entry, batch, phase: 'fix-tests' }),
 	);
 }
 
