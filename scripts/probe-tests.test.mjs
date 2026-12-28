@@ -256,6 +256,19 @@ describe('probe-tests', () => {
 		assert.match(result.stdout, /^a: .*dir: pkg\/a\b/m);
 	});
 
+	test('should say one undecided line per UI environment when ui.captures is true or absent and no kind captures', () => {
+		const root = project({
+			environments: (template) =>
+				['a', 'b'].map((id) => environment(template, id, runFile('.'), { ui: { source: `pkg/${id}/src`, ...(id === 'a' && { captures: true }) } })),
+			files: { 'pkg/a/src/z.test.js': PASSING, 'pkg/b/src/z.test.js': PASSING },
+		});
+
+		const result = probe(root);
+
+		assert.equal(result.code, 0, result.stdout);
+		assert.deepEqual(result.stdout.match(/^\w+(?=: UI evidence not decided)/gm), ['a', 'b']);
+	});
+
 	test('should remove its broken copy when the probed command cannot run', () => {
 		const root = single({ run_file: 'node tools/missing.mjs <file>' });
 

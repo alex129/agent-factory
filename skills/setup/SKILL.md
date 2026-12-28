@@ -156,6 +156,8 @@ Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs
 - when no path form works, work the command out from the project's manifests, runner config, scripts and CI jobs, and replace the `dir`, `run_file` or unit check the probe shows failing;
 - «not verifiable» (a `run_file` holding `<pkg>` with no matching check): keep `run_file` and add to the environment's `checks` its concrete unit file command, `<pkg>` filled from the manifest.
 
+`<id>: UI evidence not decided` is no failure and changes no exit code: the binding records no answer to question 10 for that environment. Write the answer given to question 10 as step c says (on a «no», `ui.captures: false`; on a «yes», the whole feature), through a developer launch as above, and run build, check and the probe again. Leave it undecided only when the question was not answered.
+
 «no test file yet» is no failure. Leave to the user only what no command can solve (a test that fails on its own, a service that is down), naming the cause in the final message.
 
 Then go to step g.

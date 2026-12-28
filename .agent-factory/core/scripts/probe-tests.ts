@@ -74,6 +74,12 @@ function buildLines(root: string, command: string | undefined): string[] {
 	return code === 0 ? [] : [`dist_build: fails — ${command} (exit ${code})`];
 }
 
+function undecidedEvidenceLines(environments: ProjectEnvironment[]): string[] {
+	return environments
+		.filter(({ ui, tests }) => ui?.source && ui.captures !== false && !tests.some(({ captures }) => captures))
+		.map(({ id }) => `${id}: UI evidence not decided — declare a test kind with captures: true, or ui.captures: false`);
+}
+
 export function main(_argv: string[], { cwd }: { cwd: string }): CommandResult {
 	const binding: ProjectBinding = loadProjectBinding(cwd);
 	const built = buildLines(cwd, binding.tests?.verification?.dist_build);
@@ -86,7 +92,8 @@ export function main(_argv: string[], { cwd }: { cwd: string }): CommandResult {
 		const file = testFileOf(environment, files, ownerOf);
 		return [file === undefined ? { text: `${environment.id}: no test file yet`, failed: false } : probeForms(cwd, environment, file)];
 	});
-	const stdout = [...built, ...probed.map(({ text }) => text)].map((line) => `${line}\n`).join('');
+	const undecided = undecidedEvidenceLines(binding.environments);
+	const stdout = [...built, ...probed.map(({ text }) => text), ...undecided].map((line) => `${line}\n`).join('');
 	return { code: probed.some(({ failed }) => failed) ? 1 : 0, stdout, stderr: '' };
 }
 
