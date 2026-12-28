@@ -58,7 +58,7 @@ function nothingToFix(waits: boolean, verdict: string): Step {
 
 function fixed(run: Run, fix: Fix) {
 	const done = fixRound(run, fix);
-	finalRunOfRound(run, fix.label);
+	finalRunOfRound(run, fix);
 	return done.snapshot;
 }
 

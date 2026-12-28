@@ -18,4 +18,4 @@ export const digestOf = (change: string, env: string) => `${RUNS}/digest_${chang
 
 export const designIndex = (change: string) => `${RUNS}/design_${change}/index.md`;
 
-export const FIX_STARTS = `${RUNS}/fix-starts_none.md`;
+export const FIX_NUMBERS = `${RUNS}/fix-numbers_none.md`;
