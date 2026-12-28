@@ -17,7 +17,8 @@ function project(...batches) {
 }
 
 function commit(run, ...batches) {
-	for (const batch of batches) git(run.root, 'commit', '--quiet', '--allow-empty', '-m', `feat(orders): order total — ${batch} (EVAL-1)`);
+	for (const batch of batches)
+		git(run.root, 'commit', '--quiet', '--allow-empty', '-m', `feat(orders): order total — ${batch.includes('(') ? batch : `${batch} (EVAL-1)`}`);
 }
 
 function init(run, ...flags) {
@@ -50,6 +51,11 @@ describe('the number of a fix', () => {
 		['the commits name a final run or another batch', ['green', 'final1-tests'], [1, 1, 1]],
 		['a subject only ends like a fix', ['quick fix 7', 'quick fix7-tests', 'quick fix after approval 7', 'quick fix-tests7'], [1, 1, 1]],
 		['a subject only starts like a fix', ['fix 7 again', 'fix7-tests again', 'fix after approval 7b', 'fix-tests7b'], [1, 1, 1]],
+		[
+			'a subject goes on after the issue',
+			['fix 7 (EVAL-1) again', 'fix7-tests (EVAL-1) again', 'fix after approval 7 (EVAL-1) again', 'fix-tests7 (EVAL-1) again'],
+			[1, 1, 1],
+		],
 	];
 	for (const [name, batches, expected] of resumed) {
 		test(`should follow the highest number of each family when a run is resumed and ${name}`, () => {
