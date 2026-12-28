@@ -12,6 +12,7 @@ export type EnvironmentTest = {
 	dir?: string;
 	before?: string[];
 	checks?: string[];
+	ready?: string;
 	captures?: boolean;
 	in_session?: boolean;
 };
@@ -29,6 +30,7 @@ export type DeclaredTestKind = {
 	dir?: string;
 	before?: string[];
 	checks?: string[];
+	ready?: string;
 	captures: boolean;
 	in_session: boolean;
 };

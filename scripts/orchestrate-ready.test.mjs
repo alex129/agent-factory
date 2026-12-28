@@ -7,7 +7,6 @@ import { disposeFixtureProjects } from './fixture-project.mjs';
 import {
 	backendEntry,
 	createRun,
-	EXISTING,
 	git,
 	launchNamesOf,
 	metricsOf,
@@ -21,6 +20,7 @@ import {
 
 const RAN = '.agent-runs/ran.txt';
 const USABLE = '.agent-runs/browser-usable';
+const PROTECTED = 'apps/api/src/orders/legacy.test.ts';
 const PROVE = `echo proved >> ${RAN}; test -f ${USABLE}`;
 
 after(() => disposeFixtureProjects());
@@ -88,7 +88,10 @@ describe('next: the ready command of a test kind that fails', () => {
 	});
 
 	test('should record no developer launch, commit nothing and write no protected lock when ready fails', () => {
-		const run = readyRun('exit 1', { plan: planOf({ envs: [backendEntry({ protectedTests: [EXISTING] })] }) });
+		const run = readyRun('exit 1', {
+			plan: planOf({ envs: [backendEntry({ protectedTests: [PROTECTED] })] }),
+			baseFiles: { [PROTECTED]: 'export const kept = true;\n' },
+		});
 		const head = git(run.root, 'rev-parse', 'HEAD');
 
 		const result = okNext(run);

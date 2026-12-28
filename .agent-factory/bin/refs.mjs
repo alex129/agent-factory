@@ -15336,6 +15336,7 @@ var KIND_FIELDS = {
   dir: optional(STRING),
   before: optional(STRINGS),
   checks: optional(STRINGS),
+  ready: optional(STRING),
   captures: BOOLEAN,
   in_session: BOOLEAN
 };
