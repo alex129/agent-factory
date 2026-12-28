@@ -8421,7 +8421,7 @@ function worktreeTree(cwd) {
     copyIndex(cwd, index);
     const env = { ...process.env, GIT_INDEX_FILE: index };
     const added = git(cwd, ["add", "-A"], env);
-    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
     const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
     if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
     return written.stdout.trim();
