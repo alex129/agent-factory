@@ -8126,6 +8126,7 @@ var answerFile = (name) => `${RUNS}/answer_${name}.md`;
 var lockFile = (env) => `${RUNS}/red-lock_${env}.md`;
 var digestOf = (change, env) => `${RUNS}/digest_${change}_${env}.md`;
 var designIndex = (change) => `${RUNS}/design_${change}/index.md`;
+var FIX_STARTS = `${RUNS}/fix-starts_none.md`;
 
 // scripts/orchestrate/io.ts
 var read = (run, path6) => readText(join2(run.cwd, path6));
@@ -9591,6 +9592,27 @@ function buildDist(run, number) {
   throw failure(run, command, log);
 }
 
+// scripts/orchestrate/fix-numbers.ts
+var FAMILIES = {
+  fix: / — fix (\d+)b? \([^()]*\)$/gm,
+  "fix after approval": / — fix after approval (\d+) \([^()]*\)$/gm,
+  "fix-tests": / — fix-tests(\d+) \([^()]*\)$/gm
+};
+var highest = (subjects, pattern) => Math.max(0, ...[...subjects.matchAll(pattern)].map((match) => Number(match[1])));
+function keepFixStarts(run) {
+  const branch = `branch ${currentBranchName(run)}`;
+  const resume = resumed(run);
+  if (resume && read(run, FIX_STARTS).split("\n")[0] === branch) return;
+  const subjects = resume ? gitOut(run, "log", "--format=%s", `${blockStart(run)}..HEAD`) : "";
+  const starts = Object.entries(FAMILIES).map(([family, pattern]) => `${family} ${highest(subjects, pattern)}`);
+  write(run, FIX_STARTS, `${[branch, ...starts].join("\n")}
+`);
+}
+function fixNumber(run, family, number) {
+  const start = read(run, FIX_STARTS).match(new RegExp(`^${family} (\\d+)$`, "m"))?.[1];
+  return Number(start ?? 0) + number;
+}
+
 // scripts/orchestrate/verification.ts
 function presentFiles(run) {
   const files = unique(run.files);
@@ -9733,11 +9755,12 @@ function retry(run, { number, broken, reports }) {
     return testFailureSlot(run, { name, stem: name, env, runNumber: number, reports });
   });
   const entry2 = lastEntry(run);
+  const batch = `fix-tests${fixNumber(run, "fix-tests", number)}`;
   return developers(
     run,
     { id: "fix-tests", title: `verification run ${number} failed: one retry` },
     slots,
-    (result) => acceptDeveloper(run, result, { entry: entry2, batch: `fix-tests${number}`, phase: "fix-tests" })
+    (result) => acceptDeveloper(run, result, { entry: entry2, batch, phase: "fix-tests" })
   );
 }
 function verifyWithRetry(run, envs, label) {
@@ -10447,7 +10470,8 @@ function deliver(run, state) {
   run.afterApproval = true;
   state.fixedAfterDelivery = !/^Relaunch\b/m.test(read(run, answer));
   if (!state.fixedAfterDelivery) return;
-  const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
+  const batch = `fix after approval ${fixNumber(run, "fix after approval", turn)}`;
+  const fix = { label: `handback${turn}`, batch, source: launched.report, listPath: answer, findings: [] };
   const done = fixRound(run, fix);
   const excluded = run.binding.ci.review_excluded_paths ?? [];
   const reviewable = done.files.filter((file) => !excluded.some((glob) => posix9.matchesGlob(file, glob)));
@@ -11153,10 +11177,11 @@ function applyFixes(run, reviewed) {
   const waits = openDoubts(metrics(run)).length > 0 && !criticalFixed;
   const answered = fixList(`r${round}b`);
   if (ids.length === 0 && !has(run, answered)) return nothingToFix(waits, verdict);
-  const fix = { label: `fix${round}`, batch: `fix ${round}`, source: `${RUNS}/review_none.md`, listPath, findings };
+  const number = fixNumber(run, "fix", round);
+  const fix = { label: `fix${round}`, batch: `fix ${number}`, source: `${RUNS}/review_none.md`, listPath, findings };
   const snapshot = ids.length > 0 ? fixed(run, fix) : null;
   if (has(run, answered)) {
-    const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${round}b`, listPath: answered });
+    const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${number}b`, listPath: answered });
     return { snapshot: snapshot ?? again };
   }
   if (verdict === "APPROVED") return { end: approvedEnd(run) };
@@ -11244,6 +11269,7 @@ function advance(run, state) {
 function walk(run) {
   if (!has(run, PLAN)) return stopBeforeImplementing(run);
   loadRunPlan(run);
+  keepFixStarts(run);
   lockProtectedTests(run);
   const state = { round: 1, base: "", delivery: 1, review: true, end: null, stop: null };
   try {

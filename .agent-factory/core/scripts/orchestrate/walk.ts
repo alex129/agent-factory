@@ -5,6 +5,7 @@ import { blastRadius } from './blast.ts';
 import { block, halt } from './blocks.ts';
 import { implement } from './cycle.ts';
 import { deliver, deliverStopped } from './delivery.ts';
+import { keepFixStarts } from './fix-numbers.ts';
 import { has, metrics } from './io.ts';
 import { lockProtectedTests } from './protected-tests.ts';
 import { recordFailure } from './launches.ts';
@@ -82,6 +83,7 @@ function advance(run: Run, state: State): string {
 export function walk(run: Run): string {
 	if (!has(run, PLAN)) return stopBeforeImplementing(run);
 	loadRunPlan(run);
+	keepFixStarts(run);
 	lockProtectedTests(run);
 	const state: State = { round: 1, base: '', delivery: 1, review: true, end: null, stop: null };
 	try {
