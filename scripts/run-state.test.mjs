@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+	chmodSync,
 	copyFileSync,
 	existsSync,
 	mkdirSync,
@@ -1224,6 +1225,35 @@ describe('verify op', () => {
 			assert.deepEqual(verifyLines(root), [`verify gate PASS ${expectedTree(root)} exit 0`]);
 		});
 	}
+
+	test('should record PASS without .agent-runs/ in the tree when a file of it changes while the tree is computed', () => {
+		const root = verified();
+		const changing = join(root, '.agent-runs', 'report.md');
+		writeFileSync(changing, 'before\n');
+		writeFileSync(join(root, 'untracked.txt'), 'content\n');
+		const staged = gitOut(root, 'ls-files', '--stage');
+		const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+		const shims = realpathSync(mkdtempSync(join(tmpdir(), 'run-state-git-')));
+		roots.push(shims);
+		writeFileSync(join(shims, 'git'), `#!/bin/sh\n'${realGit}' "$@" || exit $?\nif [ "$1" = add ]; then echo after > '${changing}'; fi\n`);
+		chmodSync(join(shims, 'git'), 0o755);
+		const { PATH } = process.env;
+		process.env.PATH = `${shims}:${PATH}`;
+		let result;
+
+		try {
+			result = run(root, 'verify', 'gate', '--', 'exit', '0');
+		} finally {
+			process.env.PATH = PATH;
+		}
+
+		assert.equal(result.code, 0, result.stderr);
+		const tree = expectedTree(root);
+		assert.deepEqual(verifyLines(root), [`verify gate PASS ${tree} exit 0`]);
+		assert.equal(gitOut(root, 'ls-tree', '-r', '--name-only', tree, '--', '.agent-runs'), '');
+		assert.equal(readFileSync(changing, 'utf8'), 'after\n');
+		assert.equal(gitOut(root, 'ls-files', '--stage'), staged);
+	});
 
 	test('should append a FAIL line and exit with the code of the command when a declared check fails', () => {
 		const root = verified();
