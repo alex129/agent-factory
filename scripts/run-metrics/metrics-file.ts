@@ -4,7 +4,7 @@ import type { Round, RunOutcome } from './types.ts';
 const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'context', 'harnessVersion'] as const;
 const ENVIRONMENTS_KEY = 'environments';
 const COUNT_KEYS = ['fixRounds', 'verificationFailures'];
-const DERIVED_COUNT_KEYS = ['reviewRounds', 'decisions', 'doubts', 'followUps'];
+const DERIVED_COUNT_KEYS = ['reviewRounds', 'decisions', 'doubts', 'followUps', 'openDoubts', 'openFollowUps'];
 const ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
 const CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
 const VERDICT_KEY = 'verdict';
@@ -130,7 +130,11 @@ export function parseMetricsFile(text: string | null | undefined) {
 	const rounds = [...metrics.rounds.values()];
 	metrics.counts.reviewRounds = rounds.filter((round) => round.end !== null).length;
 	metrics.counts.decisions = entries.filter(({ kind }) => kind === 'decision').length;
-	metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === 'doubt' && !closed).length;
-	metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === 'followup' && !closed).length;
+	const doubts = entries.filter(({ kind }) => kind === 'doubt');
+	const followUps = entries.filter(({ kind }) => kind === 'followup');
+	metrics.counts.doubts = doubts.length;
+	metrics.counts.followUps = followUps.length;
+	metrics.counts.openDoubts = doubts.filter(({ closed }) => !closed).length;
+	metrics.counts.openFollowUps = followUps.filter(({ closed }) => !closed).length;
 	return { ...metrics, rounds: rounds.sort((left, right) => left.n - right.n) };
 }

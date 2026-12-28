@@ -8616,7 +8616,7 @@ function lspTotalsOf(refsLog) {
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "context", "harnessVersion"];
 var ENVIRONMENTS_KEY = "environments";
 var COUNT_KEYS = ["fixRounds", "verificationFailures"];
-var DERIVED_COUNT_KEYS = ["reviewRounds", "decisions", "doubts", "followUps"];
+var DERIVED_COUNT_KEYS = ["reviewRounds", "decisions", "doubts", "followUps", "openDoubts", "openFollowUps"];
 var ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
 var CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
 var VERDICT_KEY = "verdict";
@@ -8722,8 +8722,12 @@ function parseMetricsFile(text) {
   const rounds = [...metrics.rounds.values()];
   metrics.counts.reviewRounds = rounds.filter((round) => round.end !== null).length;
   metrics.counts.decisions = entries.filter(({ kind }) => kind === "decision").length;
-  metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === "doubt" && !closed).length;
-  metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === "followup" && !closed).length;
+  const doubts = entries.filter(({ kind }) => kind === "doubt");
+  const followUps = entries.filter(({ kind }) => kind === "followup");
+  metrics.counts.doubts = doubts.length;
+  metrics.counts.followUps = followUps.length;
+  metrics.counts.openDoubts = doubts.filter(({ closed }) => !closed).length;
+  metrics.counts.openFollowUps = followUps.filter(({ closed }) => !closed).length;
   return { ...metrics, rounds: rounds.sort((left, right) => left.n - right.n) };
 }
 
