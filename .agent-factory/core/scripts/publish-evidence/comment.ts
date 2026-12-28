@@ -26,28 +26,34 @@ export function groupByEnvironment(binding: Binding, captures: string[]): Group[
 		.filter((group) => group.captures.length > 0);
 }
 
-function captionOf(capture: string, environment: string): string {
+export function captionOf(capture: string, environment: string): string {
 	const name = posix.basename(capture, '.png');
 	const prefix = `${environment}-`;
 	const own = name.startsWith(prefix) ? name.slice(prefix.length) : name;
 	return own.replace(/^(\d+)-/, '$1. ').replaceAll('-', ' ');
 }
 
-function urlOf({ forgeUrl, repo, branch, pr, sha }: Location, capture: string): string {
-	const path = capture.split('/').map(encodeURIComponent).join('/');
-	return `${forgeUrl}/${repo}/blob/${branch}/pr-${pr}/${sha}/${path}?raw=true`;
+export const evidencePath = ({ pr, sha }: Pick<Location, 'pr' | 'sha'>, path: string) => `pr-${pr}/${sha}/${path}`;
+
+export const encodedPath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+export function foldersOf(captures: string[]) {
+	const folders = [...new Set(captures.map((capture) => posix.dirname(capture)))];
+	return folders.map((folder) => ({ folder, captures: captures.filter((capture) => posix.dirname(capture) === folder) }));
 }
 
 export function commentBody(marker: string, location: Location, groups: Group[]): string {
-	const images = (environment: string) => (capture: string) => {
-		const caption = captionOf(capture, environment);
-		return `${caption}\n\n![${caption}](${urlOf(location, capture)})`;
+	const { forgeUrl, repo, branch } = location;
+	const gallery = ({ folder, captures }: ReturnType<typeof foldersOf>[number]) => {
+		const url = `${forgeUrl}/${repo}/tree/${branch}/${evidencePath(location, encodedPath(folder))}`;
+		const names = captures.map((capture) => `\`${posix.basename(capture)}\``).join(', ');
+		return `[Open the gallery (${captures.length} captures)](${url})\n\n${names}`;
 	};
 	return [
 		marker,
 		'### UI evidence',
 		`Commit ${location.sha}`,
-		...groups.flatMap((group) => [`#### ${group.environment}`, ...group.captures.map(images(group.environment))]),
+		...groups.flatMap((group) => [`#### ${group.environment}`, ...foldersOf(group.captures).map(gallery)]),
 	].join('\n\n');
 }
 

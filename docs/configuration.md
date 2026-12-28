@@ -138,7 +138,7 @@ A name that exists both in the core and in `harness/hooks/` fails the build.
 
 ## UI evidence
 
-At delivery the deliverer runs `publish-evidence.mjs`, with no CI job. It takes the `**/<tests.ui_evidence_dir><issue>/**/*.png` of the working tree, keeps them on the branch `ci.ui_evidence.branch` (one commit with no history, holding the folders of the open pull requests only) and creates or updates one pull request comment that starts with `ci.ui_evidence.comment_marker`, the images grouped by environment. It needs `ci.forge`, `ci.forge_url` and a usable `gh`; `branch: none` turns publication off. In a public repository the images are public, so captured data is invented, never real.
+At delivery the deliverer runs `publish-evidence.mjs`, with no CI job. It takes the `**/<tests.ui_evidence_dir><issue>/**/*.png` of the working tree, keeps them on the branch `ci.ui_evidence.branch` (one commit with no history, holding the folders of the open pull requests only) and creates or updates one pull request comment that starts with `ci.ui_evidence.comment_marker`. The branch also holds a `README.md` gallery in each capture folder; the comment holds no image, only the file names and a link to each gallery, grouped by environment. The script reads the comment back and reports `not captured` when it was stored altered or cannot be read. It needs `ci.forge`, `ci.forge_url` and a usable `gh`; `branch: none` turns publication off. In a public repository the images are public, so captured data is invented, never real.
 
 ## `permissions`
 

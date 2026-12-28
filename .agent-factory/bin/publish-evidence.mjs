@@ -7963,59 +7963,9 @@ var import_yaml9 = __toESM(require_dist(), 1);
 var import_yaml10 = __toESM(require_dist(), 1);
 
 // scripts/publish-evidence/branch.ts
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
-var TRIES = 5;
-function run(cwd, args, env) {
-  const result = git(cwd, args, env);
-  if (result.status !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
-  return result.stdout.trim();
-}
-var refOf = (branch) => `refs/heads/${branch}`;
-function remoteTip(cwd, branch) {
-  const tip = run(cwd, ["ls-remote", "origin", refOf(branch)]).split("	")[0];
-  if (tip !== "") run(cwd, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", refOf(branch)]);
-  return tip;
-}
-function keptFolders(cwd, tip, { pr, openPulls }) {
-  if (tip === "") return [];
-  const open = new Set(openPulls().filter((number) => number !== pr));
-  return run(cwd, ["ls-tree", tip]).split("\n").flatMap((line) => {
-    const [, tree, name, number] = line.match(/^040000 tree (\S+)\t(pr-(\d+))$/) ?? [];
-    return open.has(number) ? [{ tree, name }] : [];
-  });
-}
-function commitOf(cwd, tip, evidence) {
-  const directory = mkdtempSync(join2(tmpdir(), "publish-evidence-"));
-  try {
-    const env = { ...process.env, GIT_INDEX_FILE: join2(directory, "index") };
-    for (const { tree, name } of keptFolders(cwd, tip, evidence)) run(cwd, ["read-tree", `--prefix=${name}/`, tree], env);
-    for (const capture of evidence.captures) {
-      const blob = run(cwd, ["hash-object", "-w", "--no-filters", "--", capture]);
-      run(cwd, ["update-index", "--add", "--cacheinfo", `100644,${blob},pr-${evidence.pr}/${evidence.sha}/${capture}`], env);
-    }
-    return run(cwd, ["commit-tree", run(cwd, ["write-tree"], env), "-m", "chore: publish UI evidence"]);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-function pushEvidence(cwd, evidence) {
-  const ref = refOf(evidence.branch);
-  let refusal = "";
-  for (let attempt = 0; attempt < TRIES; attempt += 1) {
-    const tip = remoteTip(cwd, evidence.branch);
-    if (tip !== "" && git(cwd, ["cat-file", "-e", `${tip}^{commit}`]).status !== 0) {
-      refusal = "the branch moved while it was fetched";
-      continue;
-    }
-    const commit = commitOf(cwd, tip, evidence);
-    const pushed = git(cwd, ["push", `--force-with-lease=${ref}:${tip}`, "origin", `${commit}:${ref}`]);
-    if (pushed.status === 0) return;
-    refusal = pushed.stderr.trim();
-  }
-  throw new Error(`the push of ${evidence.branch} failed ${TRIES} times: ${refusal}`);
-}
 
 // scripts/publish-evidence/comment.ts
 import { posix as posix3 } from "node:path";
@@ -8063,25 +8013,133 @@ function captionOf(capture, environment) {
   const own = name.startsWith(prefix) ? name.slice(prefix.length) : name;
   return own.replace(/^(\d+)-/, "$1. ").replaceAll("-", " ");
 }
-function urlOf({ forgeUrl, repo, branch, pr, sha }, capture) {
-  const path2 = capture.split("/").map(encodeURIComponent).join("/");
-  return `${forgeUrl}/${repo}/blob/${branch}/pr-${pr}/${sha}/${path2}?raw=true`;
+var evidencePath = ({ pr, sha }, path2) => `pr-${pr}/${sha}/${path2}`;
+var encodedPath = (path2) => path2.split("/").map(encodeURIComponent).join("/");
+function foldersOf(captures) {
+  const folders = [...new Set(captures.map((capture) => posix3.dirname(capture)))];
+  return folders.map((folder) => ({ folder, captures: captures.filter((capture) => posix3.dirname(capture) === folder) }));
 }
 function commentBody(marker, location, groups) {
-  const images = (environment) => (capture) => {
-    const caption = captionOf(capture, environment);
-    return `${caption}
+  const { forgeUrl, repo, branch } = location;
+  const gallery = ({ folder, captures }) => {
+    const url = `${forgeUrl}/${repo}/tree/${branch}/${evidencePath(location, encodedPath(folder))}`;
+    const names = captures.map((capture) => `\`${posix3.basename(capture)}\``).join(", ");
+    return `[Open the gallery (${captures.length} captures)](${url})
 
-![${caption}](${urlOf(location, capture)})`;
+${names}`;
   };
   return [
     marker,
     "### UI evidence",
     `Commit ${location.sha}`,
-    ...groups.flatMap((group) => [`#### ${group.environment}`, ...group.captures.map(images(group.environment))])
+    ...groups.flatMap((group) => [`#### ${group.environment}`, ...foldersOf(group.captures).map(gallery)])
   ].join("\n\n");
 }
 var countsOf = (groups) => groups.map((group) => `${group.captures.length} ${group.environment}`).join(" / ");
+
+// scripts/publish-evidence/branch.ts
+var TRIES = 5;
+function run(cwd, args, env) {
+  const result = git(cwd, args, env);
+  if (result.status !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim();
+}
+var refOf = (branch) => `refs/heads/${branch}`;
+function remoteTip(cwd, branch) {
+  const tip = run(cwd, ["ls-remote", "origin", refOf(branch)]).split("	")[0];
+  if (tip !== "") run(cwd, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", refOf(branch)]);
+  return tip;
+}
+function keptFolders(cwd, tip, { pr, openPulls }) {
+  if (tip === "") return [];
+  const open = new Set(openPulls().filter((number) => number !== pr));
+  return run(cwd, ["ls-tree", tip]).split("\n").flatMap((line) => {
+    const [, tree, name, number] = line.match(/^040000 tree (\S+)\t(pr-(\d+))$/) ?? [];
+    return open.has(number) ? [{ tree, name }] : [];
+  });
+}
+function commitOf(cwd, tip, evidence) {
+  const directory = mkdtempSync(join2(tmpdir(), "publish-evidence-"));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: join2(directory, "index") };
+    for (const { tree, name } of keptFolders(cwd, tip, evidence)) run(cwd, ["read-tree", `--prefix=${name}/`, tree], env);
+    const add = (path2, source) => {
+      const blob = run(cwd, ["hash-object", "-w", "--no-filters", "--", source]);
+      run(cwd, ["update-index", "--add", "--cacheinfo", `100644,${blob},${path2}`], env);
+    };
+    for (const capture of evidence.captures) add(evidencePath(evidence, capture), capture);
+    for (const { path: path2, content } of evidence.pages) {
+      const source = join2(directory, "page");
+      writeFileSync(source, content);
+      add(path2, source);
+    }
+    return run(cwd, ["commit-tree", run(cwd, ["write-tree"], env), "-m", "chore: publish UI evidence"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+function pushEvidence(cwd, evidence) {
+  const ref = refOf(evidence.branch);
+  let refusal = "";
+  for (let attempt = 0; attempt < TRIES; attempt += 1) {
+    const tip = remoteTip(cwd, evidence.branch);
+    if (tip !== "" && git(cwd, ["cat-file", "-e", `${tip}^{commit}`]).status !== 0) {
+      refusal = "the branch moved while it was fetched";
+      continue;
+    }
+    const commit = commitOf(cwd, tip, evidence);
+    const pushed = git(cwd, ["push", `--force-with-lease=${ref}:${tip}`, "origin", `${commit}:${ref}`]);
+    if (pushed.status === 0) return;
+    refusal = pushed.stderr.trim();
+  }
+  throw new Error(`the push of ${evidence.branch} failed ${TRIES} times: ${refusal}`);
+}
+
+// scripts/publish-evidence/gallery.ts
+import { posix as posix4 } from "node:path";
+var DESKTOP = { columns: 2, width: 420 };
+var MOBILE = { columns: 3, width: 260 };
+var ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+var SHORT_SHA = 7;
+var escapeHtml = (text) => text.replace(/[&<>"]/g, (character) => ENTITIES[character]);
+var isMobile = (capture) => posix4.basename(capture, ".png").endsWith("-mobile");
+function tableOf({ environment, captures }, { columns, width }) {
+  const cells = captures.map((capture) => {
+    const link = encodedPath(posix4.basename(capture));
+    const caption = escapeHtml(captionOf(capture, environment));
+    return `<td><a href="${link}"><img src="${link}" width="${width}" alt="${caption}"></a><br>${caption}</td>`;
+  });
+  const rows = Array.from(
+    { length: Math.ceil(cells.length / columns) },
+    (_, row) => `<tr>${cells.slice(row * columns, (row + 1) * columns).join("")}</tr>`
+  );
+  return ["<table>", ...rows, "</table>"].join("\n");
+}
+function layoutOf(group, heading) {
+  const mobile = group.captures.filter(isMobile);
+  const desktop = group.captures.filter((capture) => !isMobile(capture));
+  if (mobile.length === 0) return [tableOf(group, DESKTOP)];
+  if (desktop.length === 0) return [tableOf(group, MOBILE)];
+  return [
+    `${heading} Desktop`,
+    tableOf({ ...group, captures: desktop }, DESKTOP),
+    `${heading} Mobile`,
+    tableOf({ ...group, captures: mobile }, MOBILE)
+  ];
+}
+function pageOf({ pr, sha }, folder, groups) {
+  const sections = groups.length === 1 ? layoutOf(groups[0], "##") : groups.flatMap((group) => [`## ${group.environment}`, ...layoutOf(group, "###")]);
+  const content = [`# UI evidence \u2014 ${escapeHtml(posix4.basename(folder))}`, `PR #${pr}, commit ${sha.slice(0, SHORT_SHA)}`, ...sections].join("\n\n");
+  return { path: evidencePath({ pr, sha }, `${folder}/README.md`), content: `${content}
+` };
+}
+function galleryPages(location, groups) {
+  const folders = foldersOf(groups.flatMap((group) => group.captures));
+  return folders.map(({ folder }) => {
+    const inFolder = groups.map(({ environment, captures }) => ({ environment, captures: captures.filter((capture) => posix4.dirname(capture) === folder) })).filter((group) => group.captures.length > 0);
+    return pageOf(location, folder, inFolder);
+  });
+}
 
 // scripts/publish-evidence/github.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
@@ -8101,6 +8159,7 @@ function github(cwd, repo) {
     },
     openPulls: () => list("pulls?state=open&per_page=100").map((pull) => String(pull.number)),
     comments: (pr) => list(`issues/${pr}/comments?per_page=100`),
+    comment: (id) => JSON.parse(gh(cwd, [path2(`issues/comments/${id}`)])),
     createComment: (pr, body) => send("POST", `issues/${pr}/comments`, body),
     editComment: (id, body) => send("PATCH", `issues/comments/${id}`, body),
     deleteComment: (id) => gh(cwd, ["-X", "DELETE", path2(`issues/comments/${id}`)])
@@ -8110,6 +8169,16 @@ function github(cwd, repo) {
 // scripts/retry.ts
 var SERVER_ERROR = /HTTP 5\d\d/;
 var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function retryingServerErrors(task, { retries, pauseMs }) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return task(attempt);
+    } catch (error) {
+      if (attempt >= retries || !SERVER_ERROR.test(error.message)) throw error;
+      sleep(pauseMs);
+    }
+  }
+}
 
 // scripts/publish-evidence.ts
 var EXIT_USAGE = 2;
@@ -8148,18 +8217,21 @@ function settingsOf() {
   return { binding, dir: binding.tests.ui_evidence_dir, branch, forgeUrl, marker };
 }
 var commentOf = (hub, pr, marker) => hub.comments(pr).find((comment) => comment.body.startsWith(marker));
-function writeComment(hub, { pr, marker, body, existing }) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      const target = attempt === 0 ? existing : commentOf(hub, pr, marker);
-      return target ? hub.editComment(target.id, body) : hub.createComment(pr, body);
-    } catch (error) {
-      const { message } = error;
-      if (attempt >= COMMENT_RETRIES || !SERVER_ERROR.test(message))
-        throw new NotCaptured(`the captures were pushed and the comment was not updated: ${message}`);
-      sleep(COMMENT_PAUSE_MS);
-    }
+function afterPush(failure, task) {
+  try {
+    return retryingServerErrors(task, { retries: COMMENT_RETRIES, pauseMs: COMMENT_PAUSE_MS });
+  } catch (error) {
+    throw new NotCaptured(`the captures were pushed and ${failure}: ${error.message}`);
   }
+}
+var writeComment = (hub, { pr, marker, body, existing }) => afterPush("the comment was not updated", (attempt) => {
+  const target = attempt === 0 ? existing : commentOf(hub, pr, marker);
+  return target ? hub.editComment(target.id, body) : hub.createComment(pr, body);
+});
+function confirmStored(hub, { id, html_url }, body) {
+  const stored = afterPush("the comment could not be read back", () => hub.comment(id));
+  if (!stored.body.replaceAll("\r\n", "\n").startsWith(body))
+    throw new NotCaptured(`the captures were pushed and the comment was stored altered: ${html_url}`);
 }
 function publish(cwd, options) {
   const { binding, dir, branch, forgeUrl, marker } = settingsOf();
@@ -8174,10 +8246,12 @@ function publish(cwd, options) {
     return "n/a \u2014 no UI change";
   }
   const existing = commentOf(hub, pr, marker);
-  pushEvidence(cwd, { branch, pr, sha, captures, openPulls: hub.openPulls });
   const groups = groupByEnvironment(binding, captures);
+  const pages = galleryPages({ pr, sha }, groups);
+  pushEvidence(cwd, { branch, pr, sha, captures, pages, openPulls: hub.openPulls });
   const body = commentBody(marker, { forgeUrl, repo, branch, pr, sha }, groups);
   const comment = writeComment(hub, { pr, marker, body, existing });
+  confirmStored(hub, comment, body);
   return `published (${countsOf(groups)}) \u2014 ${comment.html_url}`;
 }
 function outcomeOf(cwd, options) {

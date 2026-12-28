@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { git } from '../run-state/git.ts';
+import { evidencePath } from './comment.ts';
+import type { Page } from './gallery.ts';
 
 const TRIES = 5;
 
-export type Evidence = { branch: string; pr: string; sha: string; captures: string[]; openPulls: () => string[] };
+export type Evidence = { branch: string; pr: string; sha: string; captures: string[]; pages: Page[]; openPulls: () => string[] };
 
 function run(cwd: string, args: string[], env?: NodeJS.ProcessEnv): string {
 	const result = git(cwd, args, env);
@@ -37,9 +39,15 @@ function commitOf(cwd: string, tip: string, evidence: Evidence): string {
 	try {
 		const env = { ...process.env, GIT_INDEX_FILE: join(directory, 'index') };
 		for (const { tree, name } of keptFolders(cwd, tip, evidence)) run(cwd, ['read-tree', `--prefix=${name}/`, tree], env);
-		for (const capture of evidence.captures) {
-			const blob = run(cwd, ['hash-object', '-w', '--no-filters', '--', capture]);
-			run(cwd, ['update-index', '--add', '--cacheinfo', `100644,${blob},pr-${evidence.pr}/${evidence.sha}/${capture}`], env);
+		const add = (path: string, source: string) => {
+			const blob = run(cwd, ['hash-object', '-w', '--no-filters', '--', source]);
+			run(cwd, ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], env);
+		};
+		for (const capture of evidence.captures) add(evidencePath(evidence, capture), capture);
+		for (const { path, content } of evidence.pages) {
+			const source = join(directory, 'page');
+			writeFileSync(source, content);
+			add(path, source);
 		}
 		return run(cwd, ['commit-tree', run(cwd, ['write-tree'], env), '-m', 'chore: publish UI evidence']);
 	} finally {
