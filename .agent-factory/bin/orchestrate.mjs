@@ -113,17 +113,17 @@ var require_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP;
     visit2.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path2) {
-      const ctrl = callVisitor(key, node, visitor, path2);
+    function visit_(key, node, visitor, path6) {
+      const ctrl = callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path2, ctrl);
-        return visit_(key, ctrl, visitor, path2);
+        replaceNode(key, path6, ctrl);
+        return visit_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path2 = Object.freeze(path2.concat(node));
+          path6 = Object.freeze(path6.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path2);
+            const ci = visit_(i, node.items[i], visitor, path6);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -134,13 +134,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path2 = Object.freeze(path2.concat(node));
-          const ck = visit_("key", node.key, visitor, path2);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = visit_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path2);
+          const cv = visit_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -161,17 +161,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path2) {
-      const ctrl = await callVisitor(key, node, visitor, path2);
+    async function visitAsync_(key, node, visitor, path6) {
+      const ctrl = await callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path2, ctrl);
-        return visitAsync_(key, ctrl, visitor, path2);
+        replaceNode(key, path6, ctrl);
+        return visitAsync_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path2 = Object.freeze(path2.concat(node));
+          path6 = Object.freeze(path6.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path2);
+            const ci = await visitAsync_(i, node.items[i], visitor, path6);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -182,13 +182,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path2 = Object.freeze(path2.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path2);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path2);
+          const cv = await visitAsync_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -215,23 +215,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path2) {
+    function callVisitor(key, node, visitor, path6) {
       if (typeof visitor === "function")
-        return visitor(key, node, path2);
+        return visitor(key, node, path6);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path2);
+        return visitor.Map?.(key, node, path6);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path2);
+        return visitor.Seq?.(key, node, path6);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path2);
+        return visitor.Pair?.(key, node, path6);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path2);
+        return visitor.Scalar?.(key, node, path6);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path2);
+        return visitor.Alias?.(key, node, path6);
       return void 0;
     }
-    function replaceNode(key, path2, node) {
-      const parent = path2[path2.length - 1];
+    function replaceNode(key, path6, node) {
+      const parent = path6[path6.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -843,10 +843,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path2, value) {
+    function collectionFromPath(schema, path6, value) {
       let v = value;
-      for (let i = path2.length - 1; i >= 0; --i) {
-        const k = path2[i];
+      for (let i = path6.length - 1; i >= 0; --i) {
+        const k = path6[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -865,7 +865,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path2) => path2 == null || typeof path2 === "object" && !!path2[Symbol.iterator]().next().done;
+    var isEmptyPath = (path6) => path6 == null || typeof path6 === "object" && !!path6[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -895,11 +895,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path2, value) {
-        if (isEmptyPath(path2))
+      addIn(path6, value) {
+        if (isEmptyPath(path6))
           this.add(value);
         else {
-          const [key, ...rest] = path2;
+          const [key, ...rest] = path6;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -913,8 +913,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path2) {
-        const [key, ...rest] = path2;
+      deleteIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -928,8 +928,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path2, keepScalar) {
-        const [key, ...rest] = path2;
+      getIn(path6, keepScalar) {
+        const [key, ...rest] = path6;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -947,8 +947,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path2) {
-        const [key, ...rest] = path2;
+      hasIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -958,8 +958,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path2, value) {
-        const [key, ...rest] = path2;
+      setIn(path6, value) {
+        const [key, ...rest] = path6;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3474,9 +3474,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path2, value) {
+      addIn(path6, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path2, value);
+          this.contents.addIn(path6, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3551,14 +3551,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path2) {
-        if (Collection.isEmptyPath(path2)) {
+      deleteIn(path6) {
+        if (Collection.isEmptyPath(path6)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path2) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path6) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3573,10 +3573,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path2, keepScalar) {
-        if (Collection.isEmptyPath(path2))
+      getIn(path6, keepScalar) {
+        if (Collection.isEmptyPath(path6))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path2, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path6, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3587,10 +3587,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path2) {
-        if (Collection.isEmptyPath(path2))
+      hasIn(path6) {
+        if (Collection.isEmptyPath(path6))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path2) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path6) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3607,13 +3607,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path2, value) {
-        if (Collection.isEmptyPath(path2)) {
+      setIn(path6, value) {
+        if (Collection.isEmptyPath(path6)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path2), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path6), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path2, value);
+          this.contents.setIn(path6, value);
         }
       }
       /**
@@ -5574,9 +5574,9 @@ var require_cst_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP;
     visit2.REMOVE = REMOVE;
-    visit2.itemAtPath = (cst, path2) => {
+    visit2.itemAtPath = (cst, path6) => {
       let item = cst;
-      for (const [field, index] of path2) {
+      for (const [field, index] of path6) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5585,23 +5585,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit2.parentCollection = (cst, path2) => {
-      const parent = visit2.itemAtPath(cst, path2.slice(0, -1));
-      const field = path2[path2.length - 1][0];
+    visit2.parentCollection = (cst, path6) => {
+      const parent = visit2.itemAtPath(cst, path6.slice(0, -1));
+      const field = path6[path6.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path2, item, visitor) {
-      let ctrl = visitor(item, path2);
+    function _visit(path6, item, visitor) {
+      let ctrl = visitor(item, path6);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path2.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path6.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5612,10 +5612,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path2);
+            ctrl = ctrl(item, path6);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path2) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path6) : ctrl;
     }
     exports.visit = visit2;
   }
@@ -7799,8 +7799,8 @@ function environmentRecords(binding) {
 }
 function mappedTestKeys(binding) {
   return environmentRecords(binding).flatMap(
-    ({ record: record2, path: path2 }) => Object.keys(isPlainObject(record2.tests) ? record2.tests : {}).map(
-      (key) => unknownKey(childPath(childPath(path2, "tests"), key), `environments[].tests.${key}`)
+    ({ record: record2, path: path6 }) => Object.keys(isPlainObject(record2.tests) ? record2.tests : {}).map(
+      (key) => unknownKey(childPath(childPath(path6, "tests"), key), `environments[].tests.${key}`)
     )
   );
 }
@@ -7808,13 +7808,13 @@ function kindProblems(kinds, environmentIds) {
   if (!Array.isArray(kinds)) return [];
   return kinds.flatMap((kind, index) => {
     if (!isPlainObject(kind)) return [];
-    const path2 = itemPath("tests.kinds", kind, index, "id");
+    const path6 = itemPath("tests.kinds", kind, index, "id");
     const problems = [];
     if (kind.id === UNIT_TEST_ID) {
-      problems.push(bindingError(`${path2}.id`, `\`${UNIT_TEST_ID}\` is reserved for the tests written first: rename the kind`).message);
+      problems.push(bindingError(`${path6}.id`, `\`${UNIT_TEST_ID}\` is reserved for the tests written first: rename the kind`).message);
     }
     if (!environmentIds.includes(kind.environment)) {
-      problems.push(bindingError(`${path2}.environment`, `names "${kind.environment}", which no environment declares`).message);
+      problems.push(bindingError(`${path6}.environment`, `names "${kind.environment}", which no environment declares`).message);
     }
     return problems;
   });
@@ -7915,7 +7915,7 @@ function assertNoTomlBreakingValue(value, keyPath) {
   if (typeof value === "string" && value.includes(TOML_BREAKING_SEQUENCE)) {
     throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
   }
-  for (const [child, path2] of childEntries(value, keyPath)) assertNoTomlBreakingValue(child, path2);
+  for (const [child, path6] of childEntries(value, keyPath)) assertNoTomlBreakingValue(child, path6);
 }
 function lacksHarnessDocs(binding) {
   const partial = binding;
@@ -7957,9 +7957,9 @@ function literalValuesOf(binding) {
   const environments = environmentsIn(binding);
   const telemetry = isPlainObject(binding.telemetry) ? binding.telemetry : {};
   return [
-    ...environments.flatMap(({ record: record2, path: path2 }) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${path2}.${field}`, record2[field]])),
+    ...environments.flatMap(({ record: record2, path: path6 }) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${path6}.${field}`, record2[field]])),
     ...environments.flatMap(
-      ({ record: record2, path: path2 }) => (Array.isArray(record2.paths) ? record2.paths : []).map((value, index) => [`${path2}.paths[${index}]`, value])
+      ({ record: record2, path: path6 }) => (Array.isArray(record2.paths) ? record2.paths : []).map((value, index) => [`${path6}.paths[${index}]`, value])
     ),
     ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, telemetry[field]])
   ];
@@ -8057,11 +8057,11 @@ function environmentsOf(binding) {
   return [...binding.environments, ...harness];
 }
 var environment = (run, id) => environmentsOf(run.binding).find((entry2) => entry2.id === id);
-var isRoot = (path2) => [".", "./"].includes(posix2.normalize(path2));
-var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith("/") ? path2 : `${path2}/`);
+var isRoot = (path6) => [".", "./"].includes(posix2.normalize(path6));
+var isUnder = (path6, file) => file === path6 || file.startsWith(path6.endsWith("/") ? path6 : `${path6}/`);
 var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
-var inPaths = (entry2, file) => entry2.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
-var claims = (entry2, file) => entry2.paths.some((path2) => !isRoot(path2) && isUnder(path2, file));
+var inPaths = (entry2, file) => entry2.paths.some((path6) => isRoot(path6) ? isInRepository(file) : isUnder(path6, file));
+var claims = (entry2, file) => entry2.paths.some((path6) => !isRoot(path6) && isUnder(path6, file));
 function owns(run, ids, file) {
   const claimed = environmentsOf(run.binding).some((entry2) => claims(entry2, file));
   return ids.map((id) => environment(run, id)).some((owner) => claims(owner, file) || !claimed && inPaths(owner, file));
@@ -8096,7 +8096,7 @@ function appendRecordLines(file, lines) {
   appendFileSync(file, `${withNewline(text).slice(text.length)}${lines.join("\n")}
 `);
 }
-var repositoryPath = (root, path2) => relative(root, resolve2(root, path2)).split(sep).join("/");
+var repositoryPath = (root, path6) => relative(root, resolve2(root, path6)).split(sep).join("/");
 
 // scripts/run-state/git.ts
 import { spawnSync } from "node:child_process";
@@ -8128,17 +8128,17 @@ var digestOf = (change, env) => `${RUNS}/digest_${change}_${env}.md`;
 var designIndex = (change) => `${RUNS}/design_${change}/index.md`;
 
 // scripts/orchestrate/io.ts
-var read = (run, path2) => readText(join2(run.cwd, path2));
-var has = (run, path2) => existsSync2(join2(run.cwd, path2));
-function write(run, path2, text) {
-  mkdirSync(dirname(join2(run.cwd, path2)), { recursive: true });
-  writeFileSync(join2(run.cwd, path2), text);
+var read = (run, path6) => readText(join2(run.cwd, path6));
+var has = (run, path6) => existsSync2(join2(run.cwd, path6));
+function write(run, path6, text) {
+  mkdirSync(dirname(join2(run.cwd, path6)), { recursive: true });
+  writeFileSync(join2(run.cwd, path6), text);
 }
-function append(run, path2, text) {
-  appendFileSync2(join2(run.cwd, path2), text);
+function append(run, path6, text) {
+  appendFileSync2(join2(run.cwd, path6), text);
 }
-function remove(run, path2) {
-  rmSync(join2(run.cwd, path2), { recursive: true, force: true });
+function remove(run, path6) {
+  rmSync(join2(run.cwd, path6), { recursive: true, force: true });
 }
 function runFiles(run, pattern) {
   const directory = join2(run.cwd, RUNS);
@@ -8496,10 +8496,10 @@ function applyOps(metricsText, ops2, { now, cwd }) {
 // scripts/run-state/replies.ts
 import { existsSync as existsSync7, readdirSync as readdirSync5, readFileSync as readFileSync3, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join8 } from "node:path";
-function runFile(cwd, path2, label) {
-  const file = repositoryPath(cwd, path2);
+function runFile(cwd, path6, label) {
+  const file = repositoryPath(cwd, path6);
   if (!file.startsWith(`${RUNS}/`) || !file.endsWith(".md") || !existsSync7(join8(cwd, file))) {
-    throw new Refusal(`${label} "${path2}" is not an existing .md file under ${RUNS}/`);
+    throw new Refusal(`${label} "${path6}" is not an existing .md file under ${RUNS}/`);
   }
   return file;
 }
@@ -8509,11 +8509,11 @@ function writeStatus(file, word) {
   writeFileSync4(file, lines.join("\n"));
 }
 function reply(args, { cwd }) {
-  const [path2, word, flag, record2] = args;
+  const [path6, word, flag, record2] = args;
   const recorded = args.length === 4 && flag === "--record";
   if (args.length !== 2 && !recorded) throw new Refusal("reply needs <report path> <word> [--record <record file>]");
   if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
-  const report = runFile(cwd, path2, "report");
+  const report = runFile(cwd, path6, "report");
   const recordFile = recorded ? runFile(cwd, record2, "record") : null;
   writeStatus(join8(cwd, report), word);
   if (recordFile !== null) appendRecordLines(join8(cwd, recordFile), [replyLine(report, word)]);
@@ -8532,9 +8532,9 @@ function launchNames(cwd) {
   return files.flatMap((name) => name.match(/^launch_(.+)\.md$/)?.[1] ?? []);
 }
 function checkReply(args, { cwd }) {
-  const [path2, word] = args;
+  const [path6, word] = args;
   if (args.length !== 2) throw new Refusal("check-reply needs <report path> <word>");
-  const report = repositoryPath(cwd, path2);
+  const report = repositoryPath(cwd, path6);
   const reason = launchNames(cwd).map((name) => unrecordedReply(cwd, name, report, word)).find(Boolean);
   return reason ? { code: 2, stdout: "", stderr: `${reason}
 ` } : { code: 0, stdout: "", stderr: "" };
@@ -8771,7 +8771,7 @@ var matchesCommandTemplate = (command, templates) => templates.some((template2) 
 // hooks/lib/unit-dir.ts
 import { existsSync as existsSync8 } from "node:fs";
 import { join as join9, posix as posix4 } from "node:path";
-var matchesAny = (path2, globs) => globs.some((glob) => posix4.matchesGlob(path2, glob));
+var matchesAny = (path6, globs) => globs.some((glob) => posix4.matchesGlob(path6, glob));
 var hasUnit = (environment2) => environment2.unit !== void 0;
 function pathUnderDir(root, dir, file) {
   if (existsSync8(join9(root, dir, file))) return file;
@@ -8862,8 +8862,8 @@ function wholeRun(root, binding, command) {
 }
 function keptPath(root, run, file) {
   for (const { unit } of run.environments) {
-    const path2 = pathUnderDir(root, unit.dir, file);
-    if (path2 !== void 0) return { unit, path: path2 };
+    const path6 = pathUnderDir(root, unit.dir, file);
+    if (path6 !== void 0) return { unit, path: path6 };
   }
   if (existsSync9(join10(root, file))) return void 0;
   throw new Refusal(
@@ -8875,10 +8875,10 @@ function fileRun(root, run) {
   const dropped = resolved.filter(({ kept: kept2 }) => kept2 === void 0).map(({ file }) => file);
   const notes = dropped.length === 0 ? [] : [`dropped, outside ${dirsOf(run)}: ${dropped.join(", ")}`];
   const kept = resolved.flatMap((item) => item.kept === void 0 ? [] : [item.kept]);
-  const isTest = ({ unit, path: path2 }) => matchesAny(join10(unit.dir, path2), unit.files);
+  const isTest = ({ unit, path: path6 }) => matchesAny(join10(unit.dir, path6), unit.files);
   if (!kept.some(isTest)) return { command: void 0, notes };
   const start = run.argv.findLastIndex((_, index) => run.files.every((file, offset) => run.argv[index + offset] === file));
-  const argv = [...run.argv.slice(0, start), ...kept.map(({ path: path2 }) => path2), ...run.argv.slice(start + run.files.length)];
+  const argv = [...run.argv.slice(0, start), ...kept.map(({ path: path6 }) => path6), ...run.argv.slice(start + run.files.length)];
   return { command: joinArgv(argv), notes };
 }
 function unitCommand(root, binding, command) {
@@ -9060,7 +9060,7 @@ function status(run, name, report) {
   const word = replyOf(run, name, report);
   return word === "done" || word === "blocked" ? word : "absent";
 }
-var modifiedAt = (run, path2) => statSync2(join13(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+var modifiedAt = (run, path6) => statSync2(join13(run.cwd, path6), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 var spent = (run, { name, report }) => replyOf(run, name, report) !== void 0 || modifiedAt(run, report) > modifiedAt(run, launchFile(name));
 var failedAgain = (launch) => new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, "early", { failed: launch.name });
 function recordFailure(run, stop) {
@@ -9078,7 +9078,7 @@ function prepare(run, launch) {
   const text = launch.text().replace(/\n+$/, "");
   if (last === 0) {
     remove(run, launch.report);
-    for (const path2 of launch.stale ?? []) remove(run, path2);
+    for (const path6 of launch.stale ?? []) remove(run, path6);
   }
   const reply2 = replyCommandLine(launch.report, run.recordFile ?? METRICS);
   write(run, launchFile(launch.name), `${repeated ? withKeptRejection(run, launch.name, text) : text}
@@ -9153,7 +9153,7 @@ function withMutex(run, action) {
   }
 }
 function commitPaths(run, paths, message, env) {
-  const known = paths.filter((path2) => has(run, path2) || gitOut(run, "ls-files", "--", path2) !== "");
+  const known = paths.filter((path6) => has(run, path6) || gitOut(run, "ls-files", "--", path6) !== "");
   if (known.length === 0) return { sha: null };
   const added = git(run.cwd, ["add", "--", ...known]);
   if (added.status !== 0) return { error: added.stderr.trim() };
@@ -9255,7 +9255,7 @@ function upholdDisputes(run, answer, env) {
 function pendingIntent(run, slot, { state, names }) {
   if (state !== "absent") return void 0;
   const answered = names.map((item) => read(run, answerFile(item))).join("\n");
-  return slot.intents.find((path2) => has(run, path2) && !answered.includes(path2));
+  return slot.intents.find((path6) => has(run, path6) && !answered.includes(path6));
 }
 function requireDecision(run, slot, turn) {
   const { name, report, state, answer } = turn;
@@ -9345,7 +9345,7 @@ function commitResult(run, result, { entry: entry2, batch, phase }) {
 function acceptDeveloper(run, result, acceptance) {
   const { entry: entry2, batch } = acceptance;
   const { env, plan } = result.slot;
-  run.reports.push(...result.reports.filter((path2) => has(run, path2)));
+  run.reports.push(...result.reports.filter((path6) => has(run, path6)));
   if (result.fresh) commitResult(run, result, acceptance);
   const batches = plan ? ["red", batch] : [batch];
   const commits = launchCommits(
@@ -9430,8 +9430,8 @@ function checkListed(run, file) {
 function answeredTests(run) {
   const answer = answerFile("blast");
   if (!has(run, answer)) return [];
-  const section = read(run, answer).split(/^## Tests[ \t]*$/m)[1]?.split(/^## /m)[0];
-  const items = itemsOf(section ?? "");
+  const section2 = read(run, answer).split(/^## Tests[ \t]*$/m)[1]?.split(/^## /m)[0];
+  const items = itemsOf(section2 ?? "");
   if (items.length === 0) return inReview(run) ? [] : refuse('it has no ## Tests section naming the affected test files or "None \u2014 <reason>"');
   if (/^None\b/.test(items[0])) return /^None\s*[—–:-]+\s*\S/.test(items[0]) ? [] : refuse('None needs a reason: "None \u2014 <reason>"');
   const files = items.map((file) => posix5.normalize(file));
@@ -9525,7 +9525,7 @@ function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
       `Environment: ${env}`,
       "--- TEST FAILURE ---",
       `Verification run ${runNumber}`,
-      ...reports.flatMap((path2) => [`Verify report: ${path2}`, ...failedRows(read(run, path2)).map((command) => `FAIL ${command}`)]),
+      ...reports.flatMap((path6) => [`Verify report: ${path6}`, ...failedRows(read(run, path6)).map((command) => `FAIL ${command}`)]),
       "--- END TEST FAILURE ---",
       ...list("Decisions of the orchestrator", answers),
       ...pointers(planEnvs(run, env))
@@ -9809,19 +9809,19 @@ function finalRunOfRound(run, label) {
 }
 
 // scripts/orchestrate/fix.ts
-function fixListIds(run, path2) {
-  return unique([...read(run, path2).matchAll(/^\s*-\s*(F\d+)\b/gm)].map((match) => match[1]));
+function fixListIds(run, path6) {
+  return unique([...read(run, path6).matchAll(/^\s*-\s*(F\d+)\b/gm)].map((match) => match[1]));
 }
-function accountedIds(run, path2) {
+function accountedIds(run, path6) {
   const registered = registeredIds(metrics(run));
-  const out = [...read(run, path2).matchAll(/^[ \t]*Out:[ \t]*(F\d+)[ \t]+(?:([fq]\d+)\b|issue[ \t]+\S+)/gm)].filter(([, , entry2]) => entry2 === void 0 || registered.includes(entry2)).map((match) => match[1]);
-  return [...fixListIds(run, path2), ...out];
+  const out = [...read(run, path6).matchAll(/^[ \t]*Out:[ \t]*(F\d+)[ \t]+(?:([fq]\d+)\b|issue[ \t]+\S+)/gm)].filter(([, , entry2]) => entry2 === void 0 || registered.includes(entry2)).map((match) => match[1]);
+  return [...fixListIds(run, path6), ...out];
 }
-function snapshotOf(run, path2) {
-  const recorded = read(run, path2).match(/^Snapshot: (\S+)/m)?.[1];
+function snapshotOf(run, path6) {
+  const recorded = read(run, path6).match(/^Snapshot: (\S+)/m)?.[1];
   if (recorded) return recorded;
   const snapshot = gitOut(run, "stash", "create") || gitOut(run, "rev-parse", "HEAD");
-  append(run, path2, `
+  append(run, path6, `
 Snapshot: ${snapshot}
 `);
   return snapshot;
@@ -9893,18 +9893,104 @@ function fixRound(run, fix) {
 // scripts/orchestrate/result.ts
 import { homedir } from "node:os";
 
+// scripts/run-metrics/cli.ts
+import { readFileSync as readFileSync5 } from "node:fs";
+var ENTRIES_COMMAND = "entries";
+var EXIT_OK = 0;
+var EXIT_FAILURE = 1;
+var USAGE = [
+  "usage: node .agent-factory/bin/run-metrics.mjs [--json] [--prices <file>]",
+  "       node .agent-factory/bin/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]",
+  "       node .agent-factory/bin/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
+  "       node .agent-factory/bin/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
+  "       node .agent-factory/bin/run-metrics.mjs entries <metrics file> <doubts|decisions|follow-ups>",
+  "       node .agent-factory/bin/run-metrics.mjs diff --base <ref> | --worktree",
+  "       node .agent-factory/bin/run-metrics.mjs context <events log> <agent id> [--threshold <n>]"
+].join("\n");
+function readOptionalText(file) {
+  try {
+    return readFileSync5(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+// scripts/run-metrics/entry-commands.ts
+import { dirname as dirname4, resolve as resolve5 } from "node:path";
+
+// scripts/run-metrics/format.ts
+var MINUTE_MS = 6e4;
+
+// scripts/run-metrics/events.ts
+var PHASES2 = ["plan", "implement", "verify", "review", "deliver"];
+var PHASE_MILESTONE_LINE = new RegExp(`^(${PHASES2.join("|")}) (start|end) (\\S+)$`);
+
+// scripts/run-metrics/metrics-file.ts
+var ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
+var CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
+function registeredEntries(text) {
+  const lines = (text ?? "").split("\n").map((line) => line.trim());
+  const closed = new Set(lines.map((line) => CLOSE_LINE.exec(line)?.[1]).filter(Boolean));
+  return lines.map((line) => ENTRY_LINE.exec(line)).filter((match) => match !== null).map((match) => {
+    const [, kind, id] = match;
+    return { kind, id, closed: closed.has(id) };
+  });
+}
+
+// scripts/run-metrics-block.ts
+var IDLE_GAP_MS = 10 * MINUTE_MS;
+
+// scripts/run-metrics/entry-commands.ts
+function entriesHeadings(binding) {
+  return {
+    doubts: { heading: "## Doubts", kind: "doubt" },
+    decisions: { heading: "## Decisions", kind: "decision" },
+    "follow-ups": { heading: `## ${resolveProjectKey(binding, "reports.sections.follow_ups")}`, kind: "followup" }
+  };
+}
+var failure2 = (message) => ({ code: EXIT_FAILURE, text: `run-metrics: ${message}
+` });
+function entryBodies(root, metricsFile, metricsText, kind) {
+  const open = registeredEntries(metricsText).filter((entry2) => entry2.kind === kind && (kind === "decision" || !entry2.closed));
+  const bodies = [];
+  for (const { id } of open) {
+    const text = readOptionalText(resolve5(root, dirname4(metricsFile), `entry_${id}.md`));
+    if (text === null) return { missing: id };
+    bodies.push({ text: text.trimEnd(), whatChange: kind === "doubt" && text.split("\n")[0].includes("what-change") });
+  }
+  return { ordered: [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)] };
+}
+function entriesResult(root, binding, metricsFile, operand) {
+  const headings = entriesHeadings(binding);
+  if (!Object.hasOwn(headings, operand)) return failure2(`unknown ${ENTRIES_COMMAND} operand "${operand}": use doubts, decisions or follow-ups`);
+  const metricsText = readOptionalText(resolve5(root, metricsFile));
+  if (metricsText === null) return failure2(`could not read the metrics file ${metricsFile}`);
+  const { heading, kind } = headings[operand];
+  const { ordered, missing } = entryBodies(root, metricsFile, metricsText, kind);
+  if (ordered === void 0) return failure2(`missing entry file entry_${missing}.md next to ${metricsFile}`);
+  const body = ordered.length === 0 ? resolveProjectKey(binding, "reports.none") : ordered.map(({ text }) => text).join("\n\n");
+  return { code: EXIT_OK, text: `${heading}
+
+${body}
+` };
+}
+
 // scripts/orchestrate/review-inputs.ts
 function latestVerifyReports(run) {
   const latest = /* @__PURE__ */ new Map();
-  for (const path2 of runFiles(run, /^verify_none_run\d+_[a-z0-9-]+\.md$/)) {
-    const [, number, env] = path2.match(/run(\d+)_([a-z0-9-]+)\.md$/);
-    if ((latest.get(env)?.number ?? 0) < Number(number)) latest.set(env, { number: Number(number), path: path2 });
+  for (const path6 of runFiles(run, /^verify_none_run\d+_[a-z0-9-]+\.md$/)) {
+    const [, number, env] = path6.match(/run(\d+)_([a-z0-9-]+)\.md$/);
+    if ((latest.get(env)?.number ?? 0) < Number(number)) latest.set(env, { number: Number(number), path: path6 });
   }
   return [...[...latest.values()].map((item) => item.path), ...runFiles(run, /^verify_none_r\d+_final\d+\.md$/)];
 }
 function entries(run, kind) {
-  const result = tool(run, ["./run-metrics.mjs", "./run-metrics.ts"], ["entries", METRICS, kind]);
-  return result.status === 0 ? result.stdout.trim() : `${kind}: unavailable (${result.stderr.trim()})`;
+  try {
+    const { code, text } = entriesResult(run.cwd, run.binding, METRICS, kind);
+    return code === EXIT_OK ? text.trim() : `${kind}: unavailable (${text.trim()})`;
+  } catch (error) {
+    return `${kind}: unavailable (${error.message})`;
+  }
 }
 function specBlock(run, change) {
   const spec = read(run, `${RUNS}/spec_${change}.md`).trim();
@@ -9935,13 +10021,13 @@ function reviewContext(run) {
 function stillRed(run, round) {
   if (run.change !== "none" || round === 1) return [];
   const finals = new RegExp(`^verify_none_(r${round - 1}b?|handback\\d+)_final2\\.md$`);
-  return runFiles(run, finals).flatMap((path2) => failedRows(read(run, path2)).map((command) => `Final run still red: ${command} (${path2})`));
+  return runFiles(run, finals).flatMap((path6) => failedRows(read(run, path6)).map((command) => `Final run still red: ${command} (${path6})`));
 }
 var developerReports = (run) => list("Developer reports", devReports(run));
 
 // scripts/orchestrate/panel-scope.ts
 import { createHash } from "node:crypto";
-import { existsSync as existsSync12, readFileSync as readFileSync5 } from "node:fs";
+import { existsSync as existsSync12, readFileSync as readFileSync6 } from "node:fs";
 import { join as join15 } from "node:path";
 var ARTBOARDS_PER_GROUP = 6;
 function designGroups(run, change, envs) {
@@ -9956,9 +10042,9 @@ function roundFindings(run, change, round) {
 function captureChanged(run, report) {
   const sums = [...read(run, report).matchAll(/^([0-9a-f]{64})\s+\*?(\S+)/gm)];
   if (sums.length === 0) return true;
-  return sums.some(([, sum, path2]) => {
-    const file = join15(run.cwd, path2);
-    return !existsSync12(file) || createHash("sha256").update(readFileSync5(file)).digest("hex") !== sum;
+  return sums.some(([, sum, path6]) => {
+    const file = join15(run.cwd, path6);
+    return !existsSync12(file) || createHash("sha256").update(readFileSync6(file)).digest("hex") !== sum;
   });
 }
 function detectedEnvironments(run) {
@@ -9970,7 +10056,7 @@ function holdingEnvironments(run, ids) {
   const holding = digested(run, unique(ids));
   return holding.length > 0 ? holding : detectedEnvironments(run);
 }
-var reportRound = (path2) => Number(path2.match(/_r(\d+)_/)?.[1]);
+var reportRound = (path6) => Number(path6.match(/_r(\d+)_/)?.[1]);
 function needsDesignReview(run, change, previous, { env, group }) {
   const source = `design_${env}-g${group}`;
   if (previous.some((finding) => finding.sources.includes(source))) return true;
@@ -10004,7 +10090,7 @@ function migrationFolders(run) {
   const folder = run.binding.migrations?.folder;
   if (!folder || folder === "none") return [];
   return unique(
-    changedSince(run, blockStart(run)).filter((file) => file.startsWith(folder)).map((file) => file.slice(0, folder.length) + file.slice(folder.length).split("/")[0]).filter((path2) => path2 !== run.binding.migrations?.lock_file)
+    changedSince(run, blockStart(run)).filter((file) => file.startsWith(folder)).map((file) => file.slice(0, folder.length) + file.slice(folder.length).split("/")[0]).filter((path6) => path6 !== run.binding.migrations?.lock_file)
   );
 }
 function revertLaunch(run, folders) {
@@ -10036,13 +10122,13 @@ function unresolvedFindings(run) {
 }
 function rejectedFindings(run) {
   return runFiles(run, /^review_none_r\d+\.md$/).flatMap(
-    (path2) => sectionOf(read(run, path2), "Rejected").split("\n").filter((line) => line.startsWith("- "))
+    (path6) => sectionOf(read(run, path6), "Rejected").split("\n").filter((line) => line.startsWith("- "))
   );
 }
 function metricsSection(run, start) {
   const events = run.binding.telemetry.events_log.replace(/^~/, homedir());
-  const section = tool(run, ["./run-metrics.mjs", "./run-metrics.ts"], ["section", events, METRICS, "--base", start]);
-  return section.status === 0 ? section.stdout.trim() : "## Metrics\nnot measured";
+  const section2 = tool(run, ["./run-metrics.mjs", "./run-metrics.ts"], ["section", events, METRICS, "--base", start]);
+  return section2.status === 0 ? section2.stdout.trim() : "## Metrics\nnot measured";
 }
 function rollbackSection(run) {
   if (!has(run, REVERT)) return [];
@@ -10073,7 +10159,7 @@ ${gitOut(run, "status", "--short")}`.trim()
 function writeResult(run, { stop, end }) {
   const start = blockStart(run);
   const branch = currentBranchName(run);
-  const section = metricsSection(run, start);
+  const section2 = metricsSection(run, start);
   const rollback = rollbackSection(run);
   const text = [
     ...summarySections(run, stop, end, start),
@@ -10084,7 +10170,7 @@ function writeResult(run, { stop, end }) {
     ...list("Rejected findings", rejectedFindings(run)),
     ...end === "approved" ? [] : list("Unresolved findings", unresolvedFindings(run)),
     ...rollback,
-    section,
+    section2,
     "## deliver-pr Inputs",
     "- Change: none",
     `- **Base**: ${baseBranch(run)}`,
@@ -10383,11 +10469,11 @@ function deliverStopped(run, state, error) {
       terminal(run, stopped, fragments);
       if (run.noPr) return block(run, { id: "done", title: `stopped: ${stopped.stop}; present ${RESULT}`, last: true });
       deliver(run, stopped);
-    } catch (failure2) {
-      if (failure2 instanceof Stop) recordFailure(run, failure2);
-      if (!(failure2 instanceof Stop) || stopped.delivery === turn) throw failure2;
-      Object.assign(stopped, { end: failure2.end, stop: failure2.reason });
-      ({ fragments } = failure2);
+    } catch (failure3) {
+      if (failure3 instanceof Stop) recordFailure(run, failure3);
+      if (!(failure3 instanceof Stop) || stopped.delivery === turn) throw failure3;
+      Object.assign(stopped, { end: failure3.end, stop: failure3.reason });
+      ({ fragments } = failure3);
     }
   }
 }
@@ -10397,15 +10483,15 @@ function gapsOf(run, round) {
   const developed = devReports(run);
   return [
     .../* @__PURE__ */ new Set([
-      ...developed.flatMap((path2) => issuesIn(read(run, path2))),
-      ...developed.flatMap((path2) => markedLines(read(run, path2), "Handed on:")),
+      ...developed.flatMap((path6) => issuesIn(read(run, path6))),
+      ...developed.flatMap((path6) => markedLines(read(run, path6), "Handed on:")),
       ...stillRed(run, round)
     ])
   ];
 }
 function refutedByRepro(run) {
   return devReports(run).flatMap(
-    (path2) => [...read(run, path2).matchAll(/^\| *(F\d+) *\| *([^|]+?) *\| *passes\b/gm)].map((match) => `Refuted by repro: ${match[1]} \u2014 ${match[2]}`)
+    (path6) => [...read(run, path6).matchAll(/^\| *(F\d+) *\| *([^|]+?) *\| *passes\b/gm)].map((match) => `Refuted by repro: ${match[1]} \u2014 ${match[2]}`)
   );
 }
 function newFiles(run) {
@@ -10602,10 +10688,10 @@ function unitGlobs(run, env) {
 }
 function checkPaths(run, env, paths, tests) {
   const owner = environment(run, env);
-  const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
+  const outside = paths.filter((path6) => path6.startsWith("..") || !inPaths(owner, path6));
   if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(", ")}`);
   const globs = unitGlobs(run, env);
-  const wrong = tests.filter((path2) => !globs.some((glob) => posix10.matchesGlob(path2, glob)));
+  const wrong = tests.filter((path6) => !globs.some((glob) => posix10.matchesGlob(path6, glob)));
   if (wrong.length > 0) throw new Refusal(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
 }
 function commitRed(run, { env, contract, tests }) {
@@ -10620,11 +10706,226 @@ function commitRed(run, { env, contract, tests }) {
 ${result.error}`);
     if (!result.sha) throw new Refusal("nothing to commit: none of the listed paths changed");
     ops(run, "batch:red");
-    write(run, lock, tests.map((path2) => `${path2}
+    write(run, lock, tests.map((path6) => `${path6}
 `).join(""));
     return `batch red ${result.sha}
 locked ${tests.join(", ")} in ${lock}`;
   });
+}
+
+// scripts/context/ctx-file.ts
+import { closeSync, openSync, readFileSync as readFileSync9 } from "node:fs";
+import path5 from "node:path";
+
+// scripts/escape-regexp.ts
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// scripts/context/ctx-consumers.ts
+import { spawnSync as spawnSync6 } from "node:child_process";
+import { readFileSync as readFileSync8 } from "node:fs";
+import path4 from "node:path";
+
+// scripts/diff-size.ts
+var COMMAND_MAX_BUFFER = 256 * 1024 * 1024;
+
+// scripts/context/ctx-options.ts
+var USAGE2 = "usage: node .agent-factory/bin/ctx.mjs --file <path> [--lines a-b] [--tests] [--consumers] [--conventions <env>] | --diff <base> [--siblings] [--rules]";
+var UsageError = class extends Error {
+};
+var failureText = (error) => `ctx: ${error.message}
+${error instanceof UsageError ? `${USAGE2}
+` : ""}`;
+
+// scripts/context/ctx-text.ts
+import { statSync as statSync3 } from "node:fs";
+import path2 from "node:path";
+var NONE = "none";
+var NUL_CHARACTER = "\0";
+var orNone = (lines) => lines.length > 0 ? lines : [NONE];
+var section = (heading, lines) => ({ heading, lines: orNone(lines) });
+var uniqueSorted = (values) => [...new Set(values)].sort();
+var withoutExtension = (file) => file.replace(/\.[^./]+$/, "");
+var fileStem = (file) => path2.posix.basename(file).split(".")[0];
+function isFile(absolutePath) {
+  try {
+    return statSync3(absolutePath).isFile();
+  } catch {
+    return false;
+  }
+}
+function nulFields(output) {
+  return output.split(NUL_CHARACTER).filter((field) => field !== "");
+}
+function render(sections) {
+  return `${sections.map(({ heading, lines }) => [heading, ...lines].join("\n")).join("\n\n")}
+`;
+}
+
+// scripts/context/ctx-conventions.ts
+function environmentsOf2(root) {
+  const binding = loadProjectBinding(root);
+  const harness = harnessEnvironmentOf(binding);
+  return harness === void 0 ? binding.environments : [...binding.environments, harness];
+}
+
+// scripts/context/ctx-git.ts
+import { spawnSync as spawnSync5 } from "node:child_process";
+function gitGrep(root, args) {
+  const result = spawnSync5("git", ["grep", ...args], { cwd: root, encoding: "utf8", maxBuffer: COMMAND_MAX_BUFFER });
+  if (result.status === 0) return result.stdout;
+  if (result.status === 1) return "";
+  throw new Error(`git grep failed: ${(result.stderr ?? "").trim()}`);
+}
+
+// scripts/context/ctx-tsconfig.ts
+import { readFileSync as readFileSync7 } from "node:fs";
+import path3 from "node:path";
+var TSCONFIG_FILE = "tsconfig.json";
+var REPOSITORY_FOLDER = ".";
+var WILDCARD = "*";
+var JSON_STRING_PREFIX = '"';
+var JSON_STRING_OR_COMMENT = /"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+var JSON_STRING_OR_TRAILING_COMMA = /"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g;
+var keepJsonStrings = (token) => token.startsWith(JSON_STRING_PREFIX) ? token : "";
+function jsonWithoutCommentsAndTrailingCommas(text) {
+  return text.replace(JSON_STRING_OR_COMMENT, keepJsonStrings).replace(JSON_STRING_OR_TRAILING_COMMA, keepJsonStrings);
+}
+function readTsconfigPaths(root, folder) {
+  const tsconfig = path3.join(root, folder, TSCONFIG_FILE);
+  if (!isFile(tsconfig)) return null;
+  try {
+    const options2 = JSON.parse(jsonWithoutCommentsAndTrailingCommas(readFileSync7(tsconfig, "utf8"))).compilerOptions;
+    const patterns = options2?.paths;
+    if (patterns === null || typeof patterns !== "object") return null;
+    return { base: path3.posix.join(folder, typeof options2.baseUrl === "string" ? options2.baseUrl : REPOSITORY_FOLDER), patterns };
+  } catch {
+    return null;
+  }
+}
+function cachedTsconfigPaths(root, cache, folder) {
+  if (!cache.has(folder)) cache.set(folder, readTsconfigPaths(root, folder));
+  return cache.get(folder);
+}
+function folderAndAncestors(folder) {
+  return folder === REPOSITORY_FOLDER ? [folder] : [folder, ...folderAndAncestors(path3.posix.dirname(folder))];
+}
+function nearestTsconfigPaths(root, cache, importer) {
+  const folder = folderAndAncestors(path3.posix.dirname(importer)).find((candidate) => cachedTsconfigPaths(root, cache, candidate) !== null);
+  return folder === void 0 ? null : cache.get(folder) ?? null;
+}
+function wildcardCapture(pattern, specifier) {
+  const [prefix = "", suffix] = pattern.split(WILDCARD);
+  if (suffix === void 0) return specifier === pattern ? "" : null;
+  const fits = specifier.startsWith(prefix) && specifier.endsWith(suffix) && specifier.length >= prefix.length + suffix.length;
+  return fits ? specifier.slice(prefix.length, specifier.length - suffix.length) : null;
+}
+function tsconfigPathsTargets(tsconfigPaths, specifier) {
+  const matching = Object.entries(tsconfigPaths.patterns).find(
+    ([pattern2, targets2]) => Array.isArray(targets2) && wildcardCapture(pattern2, specifier) !== null
+  );
+  if (matching === void 0) return null;
+  const [pattern, targets] = matching;
+  const captured = wildcardCapture(pattern, specifier);
+  return targets.filter((target) => typeof target === "string").map((target) => path3.posix.join(tsconfigPaths.base, target.replace(WILDCARD, captured)));
+}
+
+// scripts/context/ctx-consumers.ts
+var GRAPH_BINARY_VARIABLE = "HARNESS_GRAPHIFY_BIN";
+var DEFAULT_GRAPH_BINARY = "graphify";
+var GRAPH_TIMEOUT_MS = 12e4;
+var GRAPH_FALLBACK_LINE = "graph unavailable \u2014 git grep fallback";
+var GRAPH_TRUNCATED_LINE = "graph truncated \u2014 completed by git grep";
+var GRAPH_NODE_HEADER = /^Node:/m;
+var GRAPH_TRUNCATION = /^\s*\.\.\. and \d+ more\s*$/m;
+var GRAPH_INCOMING_EDGE = /^\s*<--\s.*\[[^\]]+\]\s+\[[A-Z]+\]\s+(\S+):L\d+\s*$/;
+var IMPORT_SPECIFIER = /(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g;
+var CODE_EXTENSION = /\.[cm]?[jt]sx?$/;
+var RELATIVE_SPECIFIER = ".";
+var BARE_ALIAS = "@";
+var SOURCE_ALIAS = "@/";
+var SOURCE_FOLDER = "src";
+function graphNodeId(file) {
+  return withoutExtension(file).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+function graphBinary() {
+  const configured2 = process.env[GRAPH_BINARY_VARIABLE];
+  return isNonEmptyString(configured2) ? configured2 : DEFAULT_GRAPH_BINARY;
+}
+function graphAnswer(root, file) {
+  const result = spawnSync6(graphBinary(), ["explain", graphNodeId(file)], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: GRAPH_TIMEOUT_MS,
+    maxBuffer: COMMAND_MAX_BUFFER
+  });
+  if (result.error !== void 0 || result.status !== 0 || !GRAPH_NODE_HEADER.test(result.stdout)) return null;
+  const consumers = result.stdout.split("\n").map((line) => GRAPH_INCOMING_EDGE.exec(line)?.[1]).filter((consumer) => consumer !== void 0 && consumer !== file);
+  return { consumers: uniqueSorted(consumers), truncated: GRAPH_TRUNCATION.test(result.stdout) };
+}
+function isSpecifierOf(resolved, file) {
+  if (resolved === file) return true;
+  return CODE_EXTENSION.test(file) && resolved.replace(CODE_EXTENSION, "") === withoutExtension(file);
+}
+function sourceFolderOf(workspaces, importer) {
+  const workspace = workspaces.filter((prefix) => importer.startsWith(prefix)).sort((left, right) => right.length - left.length)[0];
+  return workspace === void 0 ? null : path4.posix.join(workspace, SOURCE_FOLDER);
+}
+function packageSpecifierResolvesTo(specifier, file) {
+  const segments2 = specifier.split("/");
+  const scoped = segments2[0].startsWith(BARE_ALIAS);
+  const name = segments2[scoped ? 1 : 0];
+  const inside = segments2.slice(scoped ? 2 : 1).join("/");
+  if (name === void 0 || inside === "") return false;
+  const folders = file.split("/");
+  const packageFolder = folders.indexOf(name);
+  if (packageFolder === -1) return false;
+  return folders.slice(packageFolder + 1).some((_, start) => isSpecifierOf(inside, folders.slice(packageFolder + 1 + start).join("/")));
+}
+function resolvesTo(resolution, { importer, specifier, file }) {
+  if (specifier.startsWith(RELATIVE_SPECIFIER)) return isSpecifierOf(path4.posix.join(path4.posix.dirname(importer), specifier), file);
+  const tsconfigPaths = nearestTsconfigPaths(resolution.root, resolution.tsconfigs, importer);
+  const targets = tsconfigPaths === null ? null : tsconfigPathsTargets(tsconfigPaths, specifier);
+  if (targets !== null) return targets.some((target) => isSpecifierOf(target, file));
+  if (specifier.startsWith(SOURCE_ALIAS)) {
+    const sourceFolder = sourceFolderOf(resolution.workspaces, importer);
+    return sourceFolder !== null && isSpecifierOf(path4.posix.join(sourceFolder, specifier.slice(SOURCE_ALIAS.length)), file);
+  }
+  return packageSpecifierResolvesTo(specifier, file);
+}
+function importsFile(resolution, importer, file) {
+  const absolute = path4.join(resolution.root, importer);
+  if (!isFile(absolute)) return false;
+  const specifiers = [...readFileSync8(absolute, "utf8").matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
+  return specifiers.some((specifier) => resolvesTo(resolution, { importer, specifier, file }));
+}
+function importingFiles(root, file) {
+  const stem = escapeRegExp(fileStem(file));
+  const importPattern = `(from|import|require)[[:space:]]*\\(?[[:space:]]*['"]([^'"]*/)?${stem}(\\.[a-z]+)?['"]`;
+  const candidates = nulFields(gitGrep(root, ["-l", "-z", "-E", "--untracked", "-e", importPattern]));
+  const resolution = { root, workspaces: environmentsOf2(root).flatMap(({ paths }) => paths), tsconfigs: /* @__PURE__ */ new Map() };
+  return uniqueSorted(candidates.filter((candidate) => candidate !== file && importsFile(resolution, candidate, file)));
+}
+function consumerLines(root, file) {
+  const answer = graphAnswer(root, file);
+  if (answer === null) return [GRAPH_FALLBACK_LINE, ...orNone(importingFiles(root, file))];
+  if (!answer.truncated) return answer.consumers;
+  return [GRAPH_TRUNCATED_LINE, ...uniqueSorted([...answer.consumers, ...importingFiles(root, file)])];
+}
+
+// scripts/context/ctx-file.ts
+function repositoryFile(root, file, base) {
+  const absolute = path5.resolve(base, file);
+  const relative2 = path5.relative(root, absolute);
+  if (relative2.startsWith("..") || path5.isAbsolute(relative2)) throw new UsageError(`${file} is outside the repository`);
+  if (!isFile(absolute)) throw new UsageError(`${file} is not a file`);
+  return relative2.split(path5.sep).join("/");
+}
+function consumersSection(root, file) {
+  const target = repositoryFile(root, file, root);
+  closeSync(openSync(path5.join(root, target), "r"));
+  return section("## consumers", consumerLines(root, target));
 }
 
 // scripts/refs/text.ts
@@ -10632,19 +10933,18 @@ var oneLine = (text) => text.trim().replace(/\s*[\r\n]+\s*/g, " ");
 
 // scripts/orchestrate/blast.ts
 var BLAST_HEADING = "## Location knowledge (step 7.8)";
-var CONSUMERS_HEADING = "## consumers";
 var UNASKED = "blast_unasked";
 var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
 var NO_REFERENCES = { text: "", files: [] };
 function consumersOf(run, file) {
   if (!has(run, file)) return { file, text: `${file}: deleted`, failed: false, files: [] };
-  const result = tool(run, ["./ctx.mjs", "./context/ctx.ts"], ["--file", file, "--consumers"]);
-  if (result.status !== 0) return { file, text: `${file}: ctx failed: ${result.stderr.trim()}`, failed: true, files: [] };
-  const consumers = result.stdout.slice(result.stdout.lastIndexOf(`
-${CONSUMERS_HEADING}
-`) + 1).trimEnd();
-  return { file, text: `## file ${file}
+  try {
+    const consumers = render([consumersSection(run.cwd, file)]).trimEnd();
+    return { file, text: `## file ${file}
 ${consumers}`, failed: false, files: consumers.split("\n").slice(1) };
+  } catch (error) {
+    return { file, text: `${file}: ctx failed: ${failureText(error).trim()}`, failed: true, files: [] };
+  }
 }
 function withoutGenerated(run, files) {
   const fields = gitOut(run, "check-attr", "-z", "linguist-generated", "--", ...files).split("\0");
@@ -10736,7 +11036,7 @@ function needsClose({ run, env }) {
   return (env.close ?? []).length > 0 || testKinds(run.binding).some((kind) => kind.environment === env.env);
 }
 function startOf({ run, env }, { previous, owed }) {
-  const done = previous.flatMap((path2) => [...read(run, path2).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
+  const done = previous.flatMap((path6) => [...read(run, path6).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
   const step = Math.max(0, ...done) + 1;
   const redDone = has(run, lockFile(env.env));
   let start = "contract";
@@ -10760,7 +11060,7 @@ function cycleText(cycle, input) {
     ...list("Green batches, in order", greenBatches(cycle)),
     ...list("Close tasks", closeTasks(env, closing)),
     ...ui ? ["UI batch"] : [],
-    ...list("Handover reports", redDone || answers.length + owed.length > 0 ? previous.filter((path2) => has(run, path2)) : []),
+    ...list("Handover reports", redDone || answers.length + owed.length > 0 ? previous.filter((path6) => has(run, path6)) : []),
     ...owedList(owed),
     ...list("Reports of earlier entries (read their ### New symbols rows)", run.reports),
     ...list("Decisions of the orchestrator", answers),

@@ -7994,6 +7994,9 @@ var FILE_ONLY_OPTIONS = [LINES_OPTION, TESTS_OPTION, CONSUMERS_OPTION, CONVENTIO
 var DIFF_ONLY_OPTIONS = [SIBLINGS_OPTION, RULES_OPTION];
 var UsageError = class extends Error {
 };
+var failureText = (error) => `ctx: ${error.message}
+${error instanceof UsageError ? `${USAGE}
+` : ""}`;
 function parseArguments(argv) {
   const values = /* @__PURE__ */ new Map();
   for (let index = 0; index < argv.length; index += 1) {
@@ -8270,7 +8273,7 @@ function diffContext(root, values) {
 }
 
 // scripts/context/ctx-file.ts
-import { readFileSync as readFileSync6 } from "node:fs";
+import { closeSync, openSync, readFileSync as readFileSync6 } from "node:fs";
 import path7 from "node:path";
 
 // scripts/context/ctx-consumers.ts
@@ -8416,8 +8419,8 @@ function consumerLines(root, file) {
 // scripts/context/ctx-file.ts
 var LINE_RANGE = /^(\d+)-(\d+)$/;
 var TEST_FILE_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
-function repositoryFile(root, file) {
-  const absolute = path7.resolve(process.cwd(), file);
+function repositoryFile(root, file, base) {
+  const absolute = path7.resolve(base, file);
   const relative = path7.relative(root, absolute);
   if (relative.startsWith("..") || path7.isAbsolute(relative)) throw new UsageError(`${file} is outside the repository`);
   if (!isFile(absolute)) throw new UsageError(`${file} is not a file`);
@@ -8449,13 +8452,18 @@ function testFilesOf(root, file) {
   const importingTests = importingFiles(root, file).filter((candidate) => TEST_FILE_NAME.test(candidate));
   return uniqueSorted([...sameFolderTests, ...importingTests]);
 }
+function consumersSection(root, file) {
+  const target = repositoryFile(root, file, root);
+  closeSync(openSync(path7.join(root, target), "r"));
+  return section("## consumers", consumerLines(root, target));
+}
 function fileContext(root, values) {
-  const file = repositoryFile(root, values.get(FILE_OPTION));
+  const file = repositoryFile(root, values.get(FILE_OPTION), process.cwd());
   const range = lineRangeOf(values.get(LINES_OPTION));
   const environment = values.has(CONVENTIONS_OPTION) ? environmentOf(root, values.get(CONVENTIONS_OPTION)) : null;
   const sections = [fileSection(root, file, range)];
   if (values.has(TESTS_OPTION)) sections.push(section("## tests", testFilesOf(root, file)));
-  if (values.has(CONSUMERS_OPTION)) sections.push(section("## consumers", consumerLines(root, file)));
+  if (values.has(CONSUMERS_OPTION)) sections.push(consumersSection(root, file));
   if (environment !== null) sections.push(...conventionsSections(root, environment, file));
   return sections;
 }
@@ -8473,11 +8481,8 @@ function main(argv) {
     process.stdout.write(render(sections));
     return EXIT_OK;
   } catch (error) {
-    const isUsage = error instanceof UsageError;
-    process.stderr.write(`ctx: ${error.message}
-${isUsage ? `${USAGE}
-` : ""}`);
-    return isUsage ? EXIT_USAGE : EXIT_ERROR;
+    process.stderr.write(failureText(error));
+    return error instanceof UsageError ? EXIT_USAGE : EXIT_ERROR;
   }
 }
 if (isEntry(import.meta.url)) {

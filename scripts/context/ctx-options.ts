@@ -15,6 +15,8 @@ const DIFF_ONLY_OPTIONS = [SIBLINGS_OPTION, RULES_OPTION];
 
 export class UsageError extends Error {}
 
+export const failureText = (error: unknown) => `ctx: ${(error as Error).message}\n${error instanceof UsageError ? `${USAGE}\n` : ''}`;
+
 export type Arguments = Map<string, string | true>;
 
 export function parseArguments(argv: string[]): Arguments {

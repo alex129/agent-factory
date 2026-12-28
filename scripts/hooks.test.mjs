@@ -22,7 +22,14 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { decideConventionWrites } from '../hooks/lib/convention-writes.ts';
+import { decideDanger } from '../hooks/lib/danger-guard.ts';
+import { decideNonProgressWrites } from '../hooks/lib/non-progress-writes.ts';
+import { lenientPayload, parsePayload } from '../hooks/lib/payload.ts';
 import { projectRoot, repositoryRoot } from '../hooks/lib/project-root.ts';
+import { decideVerifyWrapper } from '../hooks/lib/require-verify-wrapper.ts';
+import { decideSourceWrites } from '../hooks/lib/source-writes.ts';
+import { decideTestWrites } from '../hooks/lib/test-writes.ts';
 import { parseJsonLines } from '../hooks/lib/json-lines.ts';
 import { receiverAnswers } from '../hooks/lib/receiver-health.ts';
 import { allowedFormsMessage, decideScopedRun, loadAgentFactoryBinding } from '../hooks/lib/scoped-runs.ts';
@@ -269,10 +276,46 @@ function isRepositoryRootRun(hook, payload, env) {
 	return env === undefined && hook === 'block-test-writes.ts' && typeof payload?.cwd === 'string' && isInsideRepository(payload.cwd);
 }
 
-function runHook(hook, payload, env) {
-	const repositoryRun = isRepositoryRootRun(hook, payload, env);
-	const effectiveEnv = repositoryRun ? { ...process.env, CLAUDE_PROJECT_DIR: realRepoRoot } : env;
-	if (!repositoryRun) assertDisposableProjectRoot(payload, env ?? process.env);
+const silentExit = { code: 0, stdout: '', stderr: '' };
+
+const guardedExit = (message) => (message === undefined ? silentExit : { code: 2, stdout: '', stderr: `${message}\n` });
+
+function dangerExit(decision) {
+	if (decision === undefined) return silentExit;
+	return { code: decision.exitCode, stdout: decision.stdout ?? '', stderr: decision.stderr ?? '' };
+}
+
+const DIRECT_HOOKS = {
+	'block-convention-writes.ts': (input, env) => guardedExit(decideConventionWrites(JSON.parse(input), env)),
+	'block-non-progress-writes.ts': (input, env) => guardedExit(decideNonProgressWrites(parsePayload(input), env)),
+	'block-source-writes.ts': (input, env, role) => guardedExit(decideSourceWrites(lenientPayload(input), env, role)),
+	'block-test-writes.ts': (input, env) => guardedExit(decideTestWrites(JSON.parse(input), env)),
+	'danger-guard.ts': (input, env) => dangerExit(decideDanger(JSON.parse(input), env)),
+	'require-verify-wrapper.ts': (input, env) => guardedExit(decideVerifyWrapper(JSON.parse(input), env)),
+};
+
+function withHomeOf(env, decide) {
+	const { HOME } = process.env;
+	const setHome = (home) => {
+		if (home === undefined) delete process.env.HOME;
+		else process.env.HOME = home;
+	};
+	setHome(env.HOME);
+	try {
+		return decide();
+	} finally {
+		setHome(HOME);
+	}
+}
+
+function hookEnv(hook, payload, env) {
+	if (isRepositoryRootRun(hook, payload, env)) return { ...process.env, CLAUDE_PROJECT_DIR: realRepoRoot };
+	assertDisposableProjectRoot(payload, env ?? process.env);
+	return env;
+}
+
+function spawnHook(hook, payload, env) {
+	const effectiveEnv = hookEnv(hook, payload, env);
 	const [script, ...args] = hook.split(' ');
 	const result = spawnSync(process.execPath, [join(hooksDir, script), ...args], {
 		input: JSON.stringify(payload),
@@ -280,6 +323,13 @@ function runHook(hook, payload, env) {
 		...(effectiveEnv ? { env: effectiveEnv } : {}),
 	});
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function runHook(hook, payload, env) {
+	const [script, ...args] = hook.split(' ');
+	if (!Object.hasOwn(DIRECT_HOOKS, script)) return spawnHook(hook, payload, env);
+	const effectiveEnv = hookEnv(hook, payload, env) ?? process.env;
+	return withHomeOf(effectiveEnv, () => DIRECT_HOOKS[script](JSON.stringify(payload), effectiveEnv, ...args));
 }
 
 function coreCommand(hook) {
@@ -6786,4 +6836,47 @@ test('require-verify-wrapper should refuse bare and accept wrapped a solo comman
 	assert.equal(bare.code, BLOCK, 'the bare run of a check is refused');
 	const wrapped = runWrapper(`${WRAPPER_RUN_STATE} verify gate -- ${SHARED_SOLO} src/a.test.ts`, directory, {});
 	assert.equal(wrapped.code, ALLOW, wrapped.stderr);
+});
+
+test('a hook whose decision the other cases call directly still allows and blocks as a real process', () => {
+	const BLOCKED = /^Blocked:/;
+	const fencedWrite = (path) => ({ tool_name: 'Write', tool_input: { file_path: path, content: 'x' } });
+	const assertProcess = (hook, payload, env, denial) => {
+		const { code, stderr } = spawnHook(hook, payload, env);
+		assert.equal(code, denial ? BLOCK : ALLOW, `${hook}: exit, stderr: ${stderr}`);
+		if (denial) assert.match(stderr, denial, `${hook}: denied by the hook, not by a crash`);
+	};
+
+	withConventionProject(undefined, (project) => {
+		const env = { ...process.env, CLAUDE_PROJECT_DIR: project.root };
+		assertProcess(CONVENTION_WRITES_HOOK, fencedWrite(API_CONVENTIONS), env, BLOCKED);
+		assertProcess(CONVENTION_WRITES_HOOK, { cwd: project.root, ...fencedWrite(API_CONVENTIONS) }, env, BLOCKED);
+		assertProcess(CONVENTION_WRITES_HOOK, { cwd: project.root, ...fencedWrite('apps/api/src/x.ts') }, env);
+	});
+
+	const locked = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
+	assertProcess(TEST_WRITES_HOOK, fencedWrite(LOCKED_FILES[0]), locked, BLOCKED);
+	assertProcess(TEST_WRITES_HOOK, fencedWrite('apps/api/src/unlocked.ts'), locked);
+
+	assertProcess(REVERT_HOOK, fencedWrite('apps/web/src/x.ts'), undefined, BLOCKED);
+	assertProcess(REVERT_HOOK, fencedWrite('.agent-runs/review_x.md'), undefined);
+	assertProcess(REVERT_HOOK, fencedWrite(join(hookSandbox, '.agent-runs', 'review_x.md')), undefined);
+
+	assertProcess('block-source-writes.ts', bash('echo x > apps/web/src/foo.ts'), undefined, BLOCKED);
+	assertProcess('block-source-writes.ts', bash('git status'), undefined);
+	const sourceWrite = bash('echo x > services/a.ts');
+	assertProcess('block-source-writes.ts orchestrator', { ...sourceWrite, agent_type: 'developer' }, fixtureEnv);
+	assertProcess('block-source-writes.ts orchestrator', { ...sourceWrite, agent_type: 'orchestrator' }, fixtureEnv, BLOCKED);
+	assertProcess('block-source-writes.ts orchestrator', sourceWrite, fixtureEnv, BLOCKED);
+
+	const codex = guardEnv({ HARNESS_PROVIDER: 'codex' });
+	assertProcess(GUARD_HOOK, guardPayload('git reset --hard', guardRepo), codex, /^git-reset-hard:/);
+	assertProcess(GUARD_HOOK, guardPayload('git status', guardRepo), codex);
+	const claude = spawnHook(GUARD_HOOK, guardPayload('git reset --hard', guardRepo), guardEnv({}));
+	assert.equal(decisionOf(claude).permissionDecision, 'ask', 'the Claude decision is written to stdout');
+
+	const wrapped = guardEnv({ CLAUDE_PROJECT_DIR: wrapperProject() });
+	assertProcess(WRAPPER_HOOK, bash('pnpm test'), wrapped, BLOCKED);
+	assertProcess(WRAPPER_HOOK, bash('git status'), wrapped);
+	assertProcess(WRAPPER_HOOK, bash(`${WRAPPER_RUN_STATE} verify gate -- node bin/agent-factory.mjs build`), wrapped);
 });

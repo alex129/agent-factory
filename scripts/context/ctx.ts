@@ -2,7 +2,7 @@ import { isEntry } from '../../hooks/lib/hook-entry.ts';
 import { repositoryRoot } from '../../hooks/lib/project-root.ts';
 import { diffContext } from './ctx-diff.ts';
 import { fileContext } from './ctx-file.ts';
-import { assertOneMode, FILE_OPTION, parseArguments, USAGE, UsageError } from './ctx-options.ts';
+import { assertOneMode, failureText, FILE_OPTION, parseArguments, UsageError } from './ctx-options.ts';
 import { render } from './ctx-text.ts';
 
 const EXIT_OK = 0;
@@ -18,9 +18,8 @@ function main(argv: string[]) {
 		process.stdout.write(render(sections));
 		return EXIT_OK;
 	} catch (error) {
-		const isUsage = error instanceof UsageError;
-		process.stderr.write(`ctx: ${(error as Error).message}\n${isUsage ? `${USAGE}\n` : ''}`);
-		return isUsage ? EXIT_USAGE : EXIT_ERROR;
+		process.stderr.write(failureText(error));
+		return error instanceof UsageError ? EXIT_USAGE : EXIT_ERROR;
 	}
 }
 

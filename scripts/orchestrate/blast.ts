@@ -1,3 +1,6 @@
+import { consumersSection } from '../context/ctx-file.ts';
+import { failureText } from '../context/ctx-options.ts';
+import { render } from '../context/ctx-text.ts';
 import { oneLine } from '../refs/text.ts';
 import { halt } from './blocks.ts';
 import { environmentOfFile, outsideRuns, unique } from './environments.ts';
@@ -9,7 +12,6 @@ import { accept, accepted } from './run-record.ts';
 import type { Run } from './types.ts';
 
 const BLAST_HEADING = '## Location knowledge (step 7.8)';
-const CONSUMERS_HEADING = '## consumers';
 const UNASKED = 'blast_unasked';
 const SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
 
@@ -21,10 +23,12 @@ const NO_REFERENCES: References = { text: '', files: [] };
 
 function consumersOf(run: Run, file: string): Consumers {
 	if (!has(run, file)) return { file, text: `${file}: deleted`, failed: false, files: [] };
-	const result = tool(run, ['./ctx.mjs', './context/ctx.ts'], ['--file', file, '--consumers']);
-	if (result.status !== 0) return { file, text: `${file}: ctx failed: ${result.stderr.trim()}`, failed: true, files: [] };
-	const consumers = result.stdout.slice(result.stdout.lastIndexOf(`\n${CONSUMERS_HEADING}\n`) + 1).trimEnd();
-	return { file, text: `## file ${file}\n${consumers}`, failed: false, files: consumers.split('\n').slice(1) };
+	try {
+		const consumers = render([consumersSection(run.cwd, file)]).trimEnd();
+		return { file, text: `## file ${file}\n${consumers}`, failed: false, files: consumers.split('\n').slice(1) };
+	} catch (error) {
+		return { file, text: `${file}: ctx failed: ${failureText(error).trim()}`, failed: true, files: [] };
+	}
 }
 
 function withoutGenerated(run: Run, files: string[]): string[] {

@@ -7367,7 +7367,7 @@ var require_dist = __commonJS({
 });
 
 // scripts/run-metrics.ts
-import { dirname as dirname3, join as join4 } from "node:path";
+import { dirname as dirname3, join as join3 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // scripts/run-metrics/format.ts
@@ -7693,8 +7693,8 @@ var USAGE = [
   "       node .agent-factory/bin/run-metrics.mjs context <events log> <agent id> [--threshold <n>]"
 ].join("\n");
 function errorDetail(error) {
-  const failure = error;
-  return failure?.stderr ? String(failure.stderr).trim() : String(failure?.message ?? error);
+  const failure2 = error;
+  return failure2?.stderr ? String(failure2.stderr).trim() : String(failure2?.message ?? error);
 }
 function readOptionalText(file) {
   try {
@@ -9134,7 +9134,7 @@ var runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment
 var runSection = runWithBlock(SECTION_COMMAND, renderSectionOfRun);
 
 // scripts/run-metrics/entry-commands.ts
-import { dirname as dirname2, join as join3 } from "node:path";
+import { dirname as dirname2, resolve as resolve2 } from "node:path";
 var ENTRIES_OPERANDS = 2;
 var CONTEXT_OPERANDS = 2;
 var DEFAULT_CONTEXT_THRESHOLD = 35e4;
@@ -9173,19 +9173,31 @@ function entriesHeadings(binding) {
     "follow-ups": { heading: `## ${resolveProjectKey(binding, "reports.sections.follow_ups")}`, kind: "followup" }
   };
 }
-function entryBodies(metricsFile, metricsText, kind, stderr) {
+var failure = (message) => ({ code: EXIT_FAILURE, text: `run-metrics: ${message}
+` });
+function entryBodies(root, metricsFile, metricsText, kind) {
   const open = registeredEntries(metricsText).filter((entry) => entry.kind === kind && (kind === "decision" || !entry.closed));
   const bodies = [];
   for (const { id } of open) {
-    const text = readOptionalText(join3(dirname2(metricsFile), `entry_${id}.md`));
-    if (text === null) {
-      stderr.write(`run-metrics: missing entry file entry_${id}.md next to ${metricsFile}
-`);
-      return null;
-    }
+    const text = readOptionalText(resolve2(root, dirname2(metricsFile), `entry_${id}.md`));
+    if (text === null) return { missing: id };
     bodies.push({ text: text.trimEnd(), whatChange: kind === "doubt" && text.split("\n")[0].includes("what-change") });
   }
-  return [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)];
+  return { ordered: [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)] };
+}
+function entriesResult(root, binding, metricsFile, operand) {
+  const headings = entriesHeadings(binding);
+  if (!Object.hasOwn(headings, operand)) return failure(`unknown ${ENTRIES_COMMAND} operand "${operand}": use doubts, decisions or follow-ups`);
+  const metricsText = readOptionalText(resolve2(root, metricsFile));
+  if (metricsText === null) return failure(`could not read the metrics file ${metricsFile}`);
+  const { heading, kind } = headings[operand];
+  const { ordered, missing } = entryBodies(root, metricsFile, metricsText, kind);
+  if (ordered === void 0) return failure(`missing entry file entry_${missing}.md next to ${metricsFile}`);
+  const body = ordered.length === 0 ? resolveProjectKey(binding, "reports.none") : ordered.map(({ text }) => text).join("\n\n");
+  return { code: EXIT_OK, text: `${heading}
+
+${body}
+` };
 }
 function runEntries(args, { stdout, stderr }) {
   if (args.length !== ENTRIES_OPERANDS) {
@@ -9195,32 +9207,13 @@ ${USAGE}
     return EXIT_USAGE;
   }
   const [metricsFile, operand] = args;
-  const binding = loadRepositoryBinding();
-  const headings = entriesHeadings(binding);
-  if (!Object.hasOwn(headings, operand)) {
-    stderr.write(`run-metrics: unknown ${ENTRIES_COMMAND} operand "${operand}": use doubts, decisions or follow-ups
-`);
-    return EXIT_FAILURE;
-  }
-  const metricsText = readOptionalText(metricsFile);
-  if (metricsText === null) {
-    stderr.write(`run-metrics: could not read the metrics file ${metricsFile}
-`);
-    return EXIT_FAILURE;
-  }
-  const { heading, kind } = headings[operand];
-  const ordered = entryBodies(metricsFile, metricsText, kind, stderr);
-  if (ordered === null) return EXIT_FAILURE;
-  const body = ordered.length === 0 ? resolveProjectKey(binding, "reports.none") : ordered.map(({ text }) => text).join("\n\n");
-  stdout.write(`${heading}
-
-${body}
-`);
-  return EXIT_OK;
+  const { code, text } = entriesResult(process.cwd(), loadRepositoryBinding(), metricsFile, operand);
+  (code === EXIT_OK ? stdout : stderr).write(text);
+  return code;
 }
 
 // scripts/run-metrics.ts
-var DEFAULT_PRICES_FILE = join4(dirname3(fileURLToPath(import.meta.url)), "model-prices.json");
+var DEFAULT_PRICES_FILE = join3(dirname3(fileURLToPath(import.meta.url)), "model-prices.json");
 var COMMANDS = {
   [TOKENS_COMMAND]: runTokens,
   [BLOCK_COMMAND]: runBlock,
