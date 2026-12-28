@@ -11296,13 +11296,18 @@ function stopNotReady(run, command) {
     last: true
   });
 }
+function forgetEarlyEnd(run) {
+  const lines = metrics(run).split("\n");
+  const kept = lines.filter((line) => line !== endLine("early"));
+  if (kept.length < lines.length) write(run, METRICS, kept.join("\n"));
+}
 function proveReady(run) {
-  if (accepted(run, MARK)) return;
+  if (accepted(run, MARK) || /^implement start /m.test(metrics(run))) return;
   const commands = readyCommands(run);
-  if (commands.length === 0) return;
   const failed = commands.find((command) => !runLogged(run, command, LOG));
   if (failed !== void 0) stopNotReady(run, failed);
-  accept(run, MARK);
+  forgetEarlyEnd(run);
+  if (commands.length > 0) accept(run, MARK);
 }
 
 // scripts/orchestrate/review.ts

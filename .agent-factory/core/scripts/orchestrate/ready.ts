@@ -1,8 +1,9 @@
 import { testKinds } from '../project-binding/test-declarations.ts';
-import { RUNS } from '../run-state/record.ts';
+import { endLine, METRICS, RUNS } from '../run-state/record.ts';
 import { halt } from './blocks.ts';
 import { failureText, runLogged } from './command-log.ts';
 import { unique } from './environments.ts';
+import { metrics, write } from './io.ts';
 import { requiredPlan } from './plan.ts';
 import { accept, accepted } from './run-record.ts';
 import { recordEnd } from './terminal.ts';
@@ -27,11 +28,17 @@ function stopNotReady(run: Run, command: string): never {
 	});
 }
 
+function forgetEarlyEnd(run: Run) {
+	const lines = metrics(run).split('\n');
+	const kept = lines.filter((line) => line !== endLine('early'));
+	if (kept.length < lines.length) write(run, METRICS, kept.join('\n'));
+}
+
 export function proveReady(run: Run) {
-	if (accepted(run, MARK)) return;
+	if (accepted(run, MARK) || /^implement start /m.test(metrics(run))) return;
 	const commands = readyCommands(run);
-	if (commands.length === 0) return;
 	const failed = commands.find((command) => !runLogged(run, command, LOG));
 	if (failed !== undefined) stopNotReady(run, failed);
-	accept(run, MARK);
+	forgetEarlyEnd(run);
+	if (commands.length > 0) accept(run, MARK);
 }

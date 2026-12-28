@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { PROTECTED_LOCK_NAME } from '../hooks/lib/protected-lock.ts';
 import { disposeFixtureProjects } from './fixture-project.mjs';
 import {
+	appendMetrics,
 	backendEntry,
 	createRun,
 	git,
@@ -22,6 +25,9 @@ const RAN = '.agent-runs/ran.txt';
 const USABLE = '.agent-runs/browser-usable';
 const PROTECTED = 'apps/api/src/orders/legacy.test.ts';
 const PROVE = `echo proved >> ${RAN}; test -f ${USABLE}`;
+const REQUIRE_END = fileURLToPath(new URL('../hooks/require-end.ts', import.meta.url));
+const RUN_STATE = new URL('./run-state/main.ts', import.meta.url).href;
+const IMPLEMENT_START = 'implement start 2026-01-01T00:00:00Z';
 
 after(() => disposeFixtureProjects());
 
@@ -54,10 +60,25 @@ const endLines = (run) => metricsOf(run).filter((line) => line.startsWith('end '
 
 const repair = (run) => write(run.root, USABLE, 'yes\n');
 
-function forgetReadyMark(run) {
+function forgetAsOnAResumedRecord(run) {
 	const file = join(run.root, '.agent-runs', 'metrics_none.md');
-	const kept = metricsOf(run).filter((line) => !line.startsWith('accept ready'));
+	const kept = metricsOf(run).filter((line) => !/^(accept ready|implement start )/.test(line));
 	writeFileSync(file, `${kept.join('\n')}\n`);
+}
+
+function stopHook(run) {
+	write(
+		run.root,
+		'.agent-factory/bin/run-state.mjs',
+		`import { main } from '${RUN_STATE}';
+const result = main(process.argv.slice(2), { cwd: process.cwd(), now: () => new Date() });
+process.stderr.write(result.stderr);
+process.exit(result.code);
+`,
+	);
+	write(run.root, '.agent-runs/transcript.jsonl', 'wrote .agent-runs/metrics_none.md\n');
+	const input = { cwd: run.root, transcript_path: join(run.root, '.agent-runs', 'transcript.jsonl'), stop_hook_active: false };
+	return spawnSync(process.execPath, [REQUIRE_END], { input: JSON.stringify(input), encoding: 'utf8' });
 }
 
 describe('next: the ready command of a test kind that fails', () => {
@@ -154,12 +175,61 @@ describe('next: the ready command of a test kind that passes', () => {
 		const run = readyRun(PROVE);
 		repair(run);
 		okNext(run);
-		forgetReadyMark(run);
+		forgetAsOnAResumedRecord(run);
 
 		okNext(run);
 
 		assert.equal(ranLines(run).length, 2);
 		assert.equal(readyMarks(run).length, 1);
+	});
+});
+
+describe('next: a run that goes on after a failed ready', () => {
+	test('should block the end of the turn when the run reaches a review round after ready failed once', () => {
+		const run = readyRun(PROVE);
+		okNext(run);
+		repair(run);
+		okNext(run);
+		appendMetrics(run, 'round 1 first end 2026-01-01T00:10:00Z');
+
+		const stop = stopHook(run);
+
+		assert.equal(stop.status, 2, stop.stderr);
+	});
+
+	test('should leave no end line and launch the developer when ready passes after a failure', () => {
+		const run = readyRun(PROVE);
+		okNext(run);
+		repair(run);
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+		assert.deepEqual(endLines(run), []);
+	});
+
+	test('should leave no end line when the failing ready is removed from the binding', () => {
+		const run = readyRun(PROVE);
+		okNext(run);
+		write(run.root, 'harness/project.yaml', read(run.root, 'harness/project.yaml').replace(/^ *ready: .*\n/m, ''));
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+		assert.deepEqual(endLines(run), []);
+		assert.deepEqual(readyMarks(run), []);
+	});
+
+	test('should not run ready when the record already has implement start and no ready mark', () => {
+		const run = readyRun(PROVE);
+		appendMetrics(run, IMPLEMENT_START);
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+		assert.deepEqual(ranLines(run), []);
+		assert.deepEqual(readyMarks(run), []);
+		assert.deepEqual(endLines(run), []);
 	});
 });
 
