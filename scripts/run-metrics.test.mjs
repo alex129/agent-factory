@@ -1736,6 +1736,8 @@ const emptyCounts = {
 	decisions: 0,
 	doubts: 0,
 	followUps: 0,
+	openDoubts: 0,
+	openFollowUps: 0,
 };
 
 const fullMetricsRoundOne = {
@@ -1833,7 +1835,7 @@ describe('parseMetricsFile', () => {
 		);
 	});
 
-	test('should derive decisions from the decision lines, doubts from the open Doubts and followUps from the open Follow-ups when the file records entries', async () => {
+	test('should count every registered Doubt and Follow-up as raised and the ones with no close line as open when the file records entries', async () => {
 		const parsed = parseMetricsFile(
 			[
 				'decision d1',
@@ -1851,7 +1853,7 @@ describe('parseMetricsFile', () => {
 			].join('\n'),
 		);
 
-		assert.deepEqual(parsed.counts, { ...emptyCounts, decisions: 3, doubts: 1, followUps: 1 });
+		assert.deepEqual(parsed.counts, { ...emptyCounts, decisions: 3, doubts: 3, followUps: 2, openDoubts: 1, openFollowUps: 1 });
 	});
 
 	test('should count the distinct rounds that have an end line as reviewRounds when the file records rounds', async () => {
@@ -1885,7 +1887,7 @@ describe('parseMetricsFile', () => {
 	});
 
 	test('should not set the entry counts when the file carries a decisions, doubts or followUps counter line', async () => {
-		const parsed = parseMetricsFile(['decisions 4', 'doubts 5', 'followUps 6', ''].join('\n'));
+		const parsed = parseMetricsFile(['decisions 4', 'doubts 5', 'followUps 6', 'openDoubts 7', 'openFollowUps 8', ''].join('\n'));
 
 		assert.deepEqual(parsed.counts, emptyCounts);
 	});
@@ -2696,7 +2698,7 @@ describe('main section', () => {
 			'| 2 | fix | 09:20:00Z | 09:30:30Z | 10.5 | 0 | 0 | 0 | 0 | — |',
 			'',
 			'- Versión del harness: abc1234',
-			'- Contadores: fixRounds=1, verificationFailures=0, reviewRounds=2, decisions=0, doubts=0, followUps=0',
+			'- Contadores: fixRounds=1, verificationFailures=0, reviewRounds=2, decisions=0, doubts=0, followUps=0, openDoubts=0, openFollowUps=0',
 			'- Diff: — (no medido)',
 			'- Veredicto: APPROVED',
 			'',

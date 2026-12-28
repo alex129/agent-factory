@@ -2000,6 +2000,33 @@ describe('the files of a commit point', () => {
 		assert.ok(crossings(run)[0].includes(PRODUCTION), crossings(run)[0]);
 	});
 
+	const PERMITTED_FILE = 'apps/web/docs/guide.ts';
+
+	function committedWithConventions(conventions, files) {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		appendMetrics(run, `conventions ${conventions}`);
+		for (const file of [PRODUCTION, ...files]) write(run.root, file, 'export const total = 1;\n');
+		submit(run, launch, cycleReport({ created: [PRODUCTION, ...files] }));
+		okNext(run);
+		assert.deepEqual(committedIn(run), [PRODUCTION, ...files].sort());
+		return run;
+	}
+
+	test('should register no crossing when every file of another environment is equal to or under a path of the conventions line', () => {
+		const run = committedWithConventions(`${WEB_FILE}, apps/web/docs/`, [WEB_FILE, PERMITTED_FILE]);
+
+		assert.deepEqual(crossings(run), []);
+	});
+
+	test('should name only the file that is not permitted when a commit holds a permitted file and another one', () => {
+		const run = committedWithConventions('apps/web/docs', [WEB_FILE, PERMITTED_FILE]);
+
+		assert.equal(crossings(run).length, 1, entriesOf(run).join(''));
+		assert.ok(crossings(run)[0].includes(WEB_FILE), crossings(run)[0]);
+		assert.ok(!crossings(run)[0].includes(PERMITTED_FILE), crossings(run)[0]);
+	});
+
 	test('should register a decision under the id after the registered ones when the engine registers it', () => {
 		const run = createRun();
 		appendMetrics(run, 'decision d5');
@@ -3072,9 +3099,38 @@ function deliveredAfterStop() {
 	return { run, verdict: verdictLine(run) };
 }
 
+const roundsEnded = (run) => metricsOf(run).filter((line) => /^round \d+ \S+ end /.test(line)).length;
+
 const assertNoNewEndRun = (run) => assert.equal(metricsOf(run).includes('accept end_run3'), false, metricsOf(run).join('\n'));
 
 describe('next: a record that stays red after the end run', () => {
+	test('should state the rounds ended in the record on the Block verdict line when the block ends approved after a fix round', () => {
+		const { run } = changesRequested();
+		write(run.root, FIX_LIST, '- F1 apply the tax\n');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		submit(run, fix, fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		writeSummary(run);
+
+		okNext(run);
+
+		const text = read(run.root, RESULT_FILE);
+		assert.equal(roundsEnded(run), 2, metricsOf(run).join('\n'));
+		assert.match(text, /^- Block verdict: APPROVED \(rounds: 2\)$/m);
+		assert.match(text, /^Verdict: APPROVED$/m);
+	});
+
+	test('should state the rounds ended in the record on the Block verdict line when the block ends unapproved', () => {
+		const { run } = stoppedAfterEndRun();
+
+		const text = read(run.root, RESULT_FILE);
+		assert.equal(roundsEnded(run), 1, metricsOf(run).join('\n'));
+		assert.match(text, /^- Block verdict: unapproved — .+pnpm lint.* \(rounds: 1\)$/m);
+		assert.doesNotMatch(verdictLine(run), /\(rounds:/);
+	});
+
 	test('should approve when a passing end run follows a stale FAIL', () => {
 		const { run, launch } = endRunStarted();
 		verifyReport(run, launch, 'PASS');
