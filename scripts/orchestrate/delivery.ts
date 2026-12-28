@@ -7,6 +7,7 @@ import { block, halt, template } from './blocks.ts';
 import { unique } from './environments.ts';
 import { captureFiles, chosenFiles, hasSessionlessKinds, kindFiles, SKIPPED_PREFIX, skippedFinalRun } from './final-run.ts';
 import { fixRound } from './fix.ts';
+import { fixNumber } from './fix-numbers.ts';
 import { gitOut, has, metrics, read, remove } from './io.ts';
 import { attempts, launchMissing, recordFailure, status } from './launches.ts';
 import { answerFile, digestOf, RESULT, SUMMARY } from './paths.ts';
@@ -201,7 +202,8 @@ export function deliver(run: Run, state: State) {
 	run.afterApproval = true;
 	state.fixedAfterDelivery = !/^Relaunch\b/m.test(read(run, answer));
 	if (!state.fixedAfterDelivery) return;
-	const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
+	const batch = `fix after approval ${fixNumber(run, 'fix after approval', turn)}`;
+	const fix = { label: `handback${turn}`, batch, source: launched.report, listPath: answer, findings: [] };
 	const done = fixRound(run, fix);
 	const excluded = run.binding.ci.review_excluded_paths ?? [];
 	const reviewable = done.files.filter((file) => !excluded.some((glob) => posix.matchesGlob(file, glob)));

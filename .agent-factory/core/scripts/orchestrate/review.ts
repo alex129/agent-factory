@@ -3,6 +3,7 @@ import { openDoubts, RUNS } from '../run-state/record.ts';
 import { halt } from './blocks.ts';
 import { finalRunOfRound } from './final-run.ts';
 import { accountedIds, type Fix, fixListIds, fixRound } from './fix.ts';
+import { fixNumber } from './fix-numbers.ts';
 import { has, metrics } from './io.ts';
 import { panelRound } from './panel.ts';
 import { roundFindings } from './panel-scope.ts';
@@ -57,7 +58,7 @@ function nothingToFix(waits: boolean, verdict: string): Step {
 
 function fixed(run: Run, fix: Fix) {
 	const done = fixRound(run, fix);
-	finalRunOfRound(run, fix.label);
+	finalRunOfRound(run, fix);
 	return done.snapshot;
 }
 
@@ -68,10 +69,11 @@ function applyFixes(run: Run, reviewed: Reviewed): Step {
 	const waits = openDoubts(metrics(run)).length > 0 && !criticalFixed;
 	const answered = fixList(`r${round}b`);
 	if (ids.length === 0 && !has(run, answered)) return nothingToFix(waits, verdict);
-	const fix = { label: `fix${round}`, batch: `fix ${round}`, source: `${RUNS}/review_none.md`, listPath, findings };
+	const number = fixNumber(run, 'fix', round);
+	const fix = { label: `fix${round}`, batch: `fix ${number}`, source: `${RUNS}/review_none.md`, listPath, findings };
 	const snapshot = ids.length > 0 ? fixed(run, fix) : null;
 	if (has(run, answered)) {
-		const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${round}b`, listPath: answered });
+		const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${number}b`, listPath: answered });
 		return { snapshot: snapshot ?? again };
 	}
 	if (verdict === 'APPROVED') return { end: approvedEnd(run) };

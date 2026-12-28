@@ -17,3 +17,5 @@ export const lockFile = (env: string) => `${RUNS}/red-lock_${env}.md`;
 export const digestOf = (change: string, env: string) => `${RUNS}/digest_${change}_${env}.md`;
 
 export const designIndex = (change: string) => `${RUNS}/design_${change}/index.md`;
+
+export const FIX_NUMBERS = `${RUNS}/fix-numbers_none.md`;
