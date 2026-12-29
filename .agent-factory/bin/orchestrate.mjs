@@ -8121,6 +8121,7 @@ var RESULT = `${RUNS}/result_none.md`;
 var STOPPED = `${RUNS}/end_stopped.md`;
 var PROTECTED_LOCK = `${RUNS}/${PROTECTED_LOCK_NAME}`;
 var ENGINE = "node .agent-factory/bin/orchestrate.mjs";
+var fixList = (name) => `${RUNS}/fixlist_${name}.md`;
 var launchFile = (name) => `${RUNS}/launch_${name}.md`;
 var answerFile = (name) => `${RUNS}/answer_${name}.md`;
 var lockFile = (env) => `${RUNS}/red-lock_${env}.md`;
@@ -10279,8 +10280,15 @@ function revertPlanner(run) {
     register(run, "decision", "Rollback: not assessed \u2014 the revert-planner left no report");
   }
 }
-function unresolvedFindings(run) {
-  return roundFindings(run, "none", run.round).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} \u2014 ${item.claim}`);
+function fixedAfterLastReview(run, end) {
+  if (end !== "needs-decision") return [];
+  return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].filter((path6) => has(run, path6)).flatMap((path6) => fixListIds(run, path6));
+}
+function openFindingLists(run, end) {
+  const fixed2 = fixedAfterLastReview(run, end);
+  const findings = roundFindings(run, "none", run.round);
+  const linesOf = (wasFixed) => findings.filter((item) => fixed2.includes(item.id) === wasFixed).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} \u2014 ${item.claim}`);
+  return [...list("Unresolved findings", linesOf(false)), ...list("Fixed after the last review, not reviewed again", linesOf(true))];
 }
 function rejectedFindings(run) {
   return runFiles(run, /^review_none_r\d+\.md$/).flatMap(
@@ -10297,10 +10305,11 @@ function rollbackSection(run) {
   const rollback = read(run, REVERT).split(/^### [^\n]*$/m).at(-1)?.trim();
   return [`## ${run.binding.reports?.sections?.rollback ?? "Rollback"}`, rollback ?? ""];
 }
-var planSection = (run) => run.plan ? [
-  "## Plan",
-  read(run, PLAN).replace(/^# .*\n/, "").trim()
-] : [];
+function planProse(run) {
+  return read(run, PLAN).replace(/\r/g, "").replace(PLAN_BLOCK, "").replace(/^# .*\n/, "").trim();
+}
+var planEntryLines = (run) => requiredPlan(run).entries.map((entry2) => `${entry2.id} \u2014 ${entry2.summary}`).join("\n");
+var planSection = (run) => run.plan ? ["## Plan", planProse(run) || planEntryLines(run)] : [];
 var verdictLabel = (stop, end) => end === "approved" ? "APPROVED" : `unapproved \u2014 ${stop ?? end}`;
 function summarySections(run, stop, end, start) {
   const doubts = entries(run, "doubts");
@@ -10330,7 +10339,7 @@ function writeResult(run, { stop, end }) {
     "## Review",
     `Verdict: ${verdictLabel(stop, end)}`,
     ...list("Rejected findings", rejectedFindings(run)),
-    ...end === "approved" ? [] : list("Unresolved findings", unresolvedFindings(run)),
+    ...end === "approved" ? [] : openFindingLists(run, end),
     ...rollback,
     section2,
     "## deliver-pr Inputs",
@@ -11270,7 +11279,6 @@ function lockProtectedTests(run) {
 }
 
 // scripts/orchestrate/review.ts
-var fixList = (name) => `${RUNS}/fixlist_${name}.md`;
 function stalled(run, round) {
   const critical = (number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, "m"))?.[1] ?? 0);
   let count = 0;

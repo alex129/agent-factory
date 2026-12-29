@@ -4,10 +4,11 @@ import { METRICS, RUNS } from '../run-state/record.ts';
 import { parseMetricsFile } from '../run-metrics/metrics-file.ts';
 import { template } from './blocks.ts';
 import { environmentOfFile, unique } from './environments.ts';
+import { fixListIds } from './fix.ts';
 import { gitOut, has, metrics, read, runFiles, tool, write } from './io.ts';
 import { launchMissing } from './launches.ts';
-import { digestOf, PLAN, RESULT, SUMMARY } from './paths.ts';
-import { requiredPlan } from './plan.ts';
+import { digestOf, fixList, PLAN, RESULT, SUMMARY } from './paths.ts';
+import { PLAN_BLOCK, requiredPlan } from './plan.ts';
 import { sectionOf } from './reports.ts';
 import { baseBranch, baseRef, blockStart, changedSince, currentBranchName } from './repository.ts';
 import { entries, latestVerifyReports } from './review-inputs.ts';
@@ -57,8 +58,19 @@ export function revertPlanner(run: Run) {
 	}
 }
 
-function unresolvedFindings(run: Run): string[] {
-	return roundFindings(run, 'none', run.round).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} — ${item.claim}`);
+function fixedAfterLastReview(run: Run, end: string): string[] {
+	if (end !== 'needs-decision') return [];
+	return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].filter((path) => has(run, path)).flatMap((path) => fixListIds(run, path));
+}
+
+function openFindingLists(run: Run, end: string): string[] {
+	const fixed = fixedAfterLastReview(run, end);
+	const findings = roundFindings(run, 'none', run.round);
+	const linesOf = (wasFixed: boolean) =>
+		findings
+			.filter((item) => fixed.includes(item.id) === wasFixed)
+			.map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} — ${item.claim}`);
+	return [...list('Unresolved findings', linesOf(false)), ...list('Fixed after the last review, not reviewed again', linesOf(true))];
 }
 
 function rejectedFindings(run: Run): string[] {
@@ -84,15 +96,20 @@ function rollbackSection(run: Run): string[] {
 	return [`## ${run.binding.reports?.sections?.rollback ?? 'Rollback'}`, rollback ?? ''];
 }
 
-const planSection = (run: Run) =>
-	run.plan
-		? [
-				'## Plan',
-				read(run, PLAN)
-					.replace(/^# .*\n/, '')
-					.trim(),
-			]
-		: [];
+function planProse(run: Run): string {
+	return read(run, PLAN)
+		.replace(/\r/g, '')
+		.replace(PLAN_BLOCK, '')
+		.replace(/^# .*\n/, '')
+		.trim();
+}
+
+const planEntryLines = (run: Run) =>
+	requiredPlan(run)
+		.entries.map((entry) => `${entry.id} — ${entry.summary}`)
+		.join('\n');
+
+const planSection = (run: Run) => (run.plan ? ['## Plan', planProse(run) || planEntryLines(run)] : []);
 
 const verdictLabel = (stop: string | null, end: string) => (end === 'approved' ? 'APPROVED' : `unapproved — ${stop ?? end}`);
 
@@ -126,7 +143,7 @@ export function writeResult(run: Run, { stop, end }: Ending) {
 		'## Review',
 		`Verdict: ${verdictLabel(stop, end)}`,
 		...list('Rejected findings', rejectedFindings(run)),
-		...(end === 'approved' ? [] : list('Unresolved findings', unresolvedFindings(run))),
+		...(end === 'approved' ? [] : openFindingLists(run, end)),
 		...rollback,
 		section,
 		'## deliver-pr Inputs',

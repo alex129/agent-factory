@@ -5,6 +5,7 @@ import { finalRunOfRound } from './final-run.ts';
 import { accountedIds, type Fix, fixListIds, fixRound } from './fix.ts';
 import { fixNumber } from './fix-numbers.ts';
 import { has, metrics } from './io.ts';
+import { fixList } from './paths.ts';
 import { panelRound } from './panel.ts';
 import { roundFindings } from './panel-scope.ts';
 import { once, register } from './run-record.ts';
@@ -15,8 +16,6 @@ import { describeVerdict, verdictOf } from './verdicts.ts';
 type Reviewed = { round: number; verdict: string; findings: RoundFinding[]; listPath: string };
 
 type Step = { end: string } | { snapshot: string };
-
-const fixList = (name: string) => `${RUNS}/fixlist_${name}.md`;
 
 function stalled(run: Run, round: number): boolean {
 	const critical = (number: number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, 'm'))?.[1] ?? 0);

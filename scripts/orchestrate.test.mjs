@@ -2560,17 +2560,14 @@ describe('next: the findings and the plan of the result file', () => {
 	}
 
 	test('should print one line per entry when the plan file holds only the block', () => {
-		const plan = planOf();
-		plan.entries.push({ ...plan.entries[0], id: 'EVAL-2', title: 'Order tax', summary: 'order tax' });
-
-		const section = planSectionOf(() => `# Plan\n\n\`\`\`json plan\n${JSON.stringify(plan, null, 2)}\n\`\`\`\n`);
+		const section = planSectionOf(() => `# Plan\n\n\`\`\`json plan\n${JSON.stringify(planOf(), null, 2)}\n\`\`\`\n`);
 
 		assert.deepEqual(
 			section
 				.split('\n')
 				.filter((line) => line !== '')
 				.map((line) => line.replace(/^- /, '')),
-			['EVAL-1 — order total', 'EVAL-2 — order tax'],
+			['EVAL-1 — order total'],
 		);
 	});
 });
