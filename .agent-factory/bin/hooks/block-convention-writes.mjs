@@ -37,23 +37,26 @@ function projectRoot(payload, env) {
 
 // hooks/lib/run-record.ts
 var METRICS_FILE = ".agent-runs/metrics_none.md";
-var CONVENTIONS_LINE = /^conventions (.*)$/m;
+var CONVENTIONS_LINE = /^conventions (.*)$/gm;
 var ISSUE_LINE = /^issue (.*)$/m;
 var stripSlash = (path) => path.replace(/\/+$/, "");
+function recordedConventions(text) {
+  const line = [...text.matchAll(CONVENTIONS_LINE)].at(-1)?.[1] ?? "";
+  return line.split(",").map((entry) => entry.trim()).filter(isNonEmptyString);
+}
 function runRecord(root) {
   const file = join(root, METRICS_FILE);
   const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const line = CONVENTIONS_LINE.exec(text)?.[1] ?? "";
   return {
     issue: ISSUE_LINE.exec(text)?.[1]?.trim(),
-    allowed: line.split(",").map((entry) => stripSlash(entry.trim())).filter(isNonEmptyString)
+    allowed: recordedConventions(text).map(stripSlash)
   };
 }
 
 // hooks/lib/convention-reasons.ts
 var RUN_RECORD_WRITE = "only the orchestrator, the `red` op of orchestrate.mjs and the `reply` op of run-state.mjs write the run record; report what you need recorded under Issues instead.";
 var GENERATED_WRITE = "generated copies and the project binding are never written by an implementation, only by the setup run when its record lists them; report it under Issues instead.";
-var CONVENTION_WRITE = "an implementation never changes the project conventions without the issue granting it with `Convention changes:`; report it under Issues instead.";
+var CONVENTION_WRITE = "an implementation never changes the project conventions without a grant, from the `Convention changes:` line of the issue or from a pull request answer that asks for the change there; report it under Issues instead.";
 var SETUP_ISSUE = "setup";
 var GLOB_CHARACTER = /[*?[{]/;
 var PATHSPEC_MAGIC = /[*?[{]|(?<=^|\/):/;

@@ -6,7 +6,7 @@ export const RUN_RECORD_WRITE =
 const GENERATED_WRITE =
 	'generated copies and the project binding are never written by an implementation, only by the setup run when its record lists them; report it under Issues instead.';
 const CONVENTION_WRITE =
-	'an implementation never changes the project conventions without the issue granting it with `Convention changes:`; report it under Issues instead.';
+	'an implementation never changes the project conventions without a grant, from the `Convention changes:` line of the issue or from a pull request answer that asks for the change there; report it under Issues instead.';
 const SETUP_ISSUE = 'setup';
 const GLOB_CHARACTER = /[*?[{]/;
 const PATHSPEC_MAGIC = /[*?[{]|(?<=^|\/):/;

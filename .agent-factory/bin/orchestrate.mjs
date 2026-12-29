@@ -8240,16 +8240,19 @@ import { dirname as dirname3, join as join15 } from "node:path";
 import { existsSync as existsSync5, readFileSync as readFileSync3 } from "node:fs";
 import { join as join4 } from "node:path";
 var METRICS_FILE = ".agent-runs/metrics_none.md";
-var CONVENTIONS_LINE = /^conventions (.*)$/m;
+var CONVENTIONS_LINE = /^conventions (.*)$/gm;
 var ISSUE_LINE = /^issue (.*)$/m;
 var stripSlash = (path6) => path6.replace(/\/+$/, "");
+function recordedConventions(text) {
+  const line = [...text.matchAll(CONVENTIONS_LINE)].at(-1)?.[1] ?? "";
+  return line.split(",").map((entry2) => entry2.trim()).filter(isNonEmptyString);
+}
 function runRecord(root) {
   const file = join4(root, METRICS_FILE);
   const text = existsSync5(file) ? readFileSync3(file, "utf8") : "";
-  const line = CONVENTIONS_LINE.exec(text)?.[1] ?? "";
   return {
     issue: ISSUE_LINE.exec(text)?.[1]?.trim(),
-    allowed: line.split(",").map((entry2) => stripSlash(entry2.trim())).filter(isNonEmptyString)
+    allowed: recordedConventions(text).map(stripSlash)
   };
 }
 
@@ -8473,6 +8476,12 @@ function baseOp(value, op) {
   if (!isSingleWord(value)) throw new Refusal(`base value in op "${op}" needs a value with no whitespace`);
   return `base ${value}`;
 }
+function conventionsOp([value], { op, text }) {
+  const paths = value.split(",");
+  if (paths.includes("")) throw new Refusal(`conventions value in op "${op}" holds an empty path`);
+  if (!isSingleWord(value)) throw new Refusal(`conventions value in op "${op}" needs a value with no whitespace`);
+  return `conventions ${[.../* @__PURE__ */ new Set([...recordedConventions(text), ...paths])].join(",")}`;
+}
 function assignmentOp([key, value], context) {
   if (key === "base") return baseOp(value, context.op);
   if (COUNTERS.includes(key)) {
@@ -8491,6 +8500,7 @@ var RULES = [
   [/^(\w+):(start|end)$/, phaseOp],
   [/^round:(\d+):(\w+):start$/, roundOp],
   [/^(\w+)\+1$/, incrementOp],
+  [/^conventions\+=([\s\S]*)$/, conventionsOp],
   [/^(\w+)=([\s\S]*)$/, assignmentOp]
 ];
 function opLine(context) {
