@@ -23,13 +23,14 @@ export interface PrepareRequest {
 	model?: string;
 	repo?: string;
 	now?: Date;
+	plain?: boolean;
 	install?: (workdir: string) => void;
 	build?: (workdir: string) => void;
 	setup?: (workdir: string, spec: CaseSpec) => void;
 }
 
 function runOptions({ argv, ...direct }: PrepareRequest) {
-	const parsed = optionsFromArgv(argv, ['commit', 'cases', 'reps', 'model', 'repo', 'kinds']);
+	const parsed = optionsFromArgv(argv, ['commit', 'cases', 'reps', 'model', 'repo', 'kinds'], ['plain']);
 	const {
 		commit: ref,
 		caseIds = parsed.cases === undefined ? fullRunCaseIds(parsed.kinds === undefined ? KINDS : parseKinds(parsed.kinds)) : parsed.cases.split(','),

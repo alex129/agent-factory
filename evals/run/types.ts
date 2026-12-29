@@ -94,6 +94,7 @@ export interface RepResult {
 	costUsd?: number | null;
 	reviewRounds?: number | null;
 	changedFiles?: string[];
+	plain?: boolean;
 }
 
 export interface Aggregate {
@@ -203,6 +204,7 @@ export interface Plan {
 	cases: string[];
 	reps: number;
 	branches: Branch[];
+	plain?: boolean;
 }
 
 export interface Environment {

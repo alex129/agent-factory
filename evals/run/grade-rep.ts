@@ -59,6 +59,7 @@ interface Repetition {
 	caseDir: string;
 	workdir: string;
 	mutate?: Mutate;
+	plain?: boolean;
 }
 
 export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }: Repetition) {

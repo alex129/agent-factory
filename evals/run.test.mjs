@@ -2556,9 +2556,9 @@ function pushRepBranch(
 	git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
 }
 
-function stagePlan(bare, runId, reps, model = 'claude-sonnet-5-5') {
+function stagePlan(bare, runId, reps, { model = 'claude-sonnet-5-5', plain } = {}) {
 	const entries = reps.map((rep) => ({ caseId: 'C1', rep, branch: `run/${runId}/C1/rep-${rep}` }));
-	const plan = { runId, commit: runId.slice(0, 12), model, cases: ['C1'], reps: reps.length, branches: entries };
+	const plan = { runId, commit: runId.slice(0, 12), model, cases: ['C1'], reps: reps.length, branches: entries, plain };
 	pushToMain(bare, { [`runs/${runId}/plan.json`]: `${JSON.stringify(plan, null, 2)}\n` });
 }
 
@@ -2759,10 +2759,10 @@ describe('gradeRun', () => {
 			timeMs: 7 * 60_000,
 			reviewRounds: 1,
 		};
-		stagePlan(bare, baselineId, [1], 'claude-opus-5-5');
+		stagePlan(bare, baselineId, [1], { model: 'claude-opus-5-5' });
 		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
 		pushRepBranch(bare, runId, 'C1', { rep: 1 });
-		stagePlan(bare, runId, [1], 'claude-sonnet-5-5');
+		stagePlan(bare, runId, [1]);
 		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
 		assert.ok(summary.includes(`Baseline: ${baselineId}`));
@@ -4156,9 +4156,9 @@ function metricsText(metrics) {
 function stageHistoryRun(
 	root,
 	runId,
-	{ cases = FULL_CASES, reps = 2, model = HISTORY_MODEL, commit = runId.slice(0, 12), results = {}, withPlan = true } = {},
+	{ cases = FULL_CASES, reps = 2, model = HISTORY_MODEL, commit = runId.slice(0, 12), results = {}, withPlan = true, plain } = {},
 ) {
-	if (withPlan) write(root, `runs/${runId}/plan.json`, `${JSON.stringify({ runId, commit, model, cases, reps, branches: [] })}\n`);
+	if (withPlan) write(root, `runs/${runId}/plan.json`, `${JSON.stringify({ runId, commit, model, cases, reps, branches: [], plain })}\n`);
 	for (const [caseId, list] of Object.entries(results)) {
 		list.forEach(({ metrics, ...stored }, index) => {
 			const result = {
@@ -6794,5 +6794,320 @@ describe('buildHistory with setup cases', () => {
 		assert.equal(both.measuredReps, 4);
 		assert.ok(taskOnly.costUsd > 0);
 		assert.ok(Math.abs(both.costUsd - 2 * taskOnly.costUsd) <= 0.01, `${both.costUsd} ${taskOnly.costUsd}`);
+	});
+});
+
+const PLAIN_PROMPT = 'Implement the task in tasks/EVAL-{n}.md. This run is unattended: nobody answers questions.';
+const PLAIN_USAGE = {
+	type: 'result',
+	is_error: false,
+	duration_ms: 123_000,
+	total_cost_usd: 1.25,
+	modelUsage: {
+		'model-a': { inputTokens: 1, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 4000 },
+		'model-b': { inputTokens: 5, outputTokens: 60, cacheReadInputTokens: 700, cacheCreationInputTokens: 8000 },
+	},
+};
+const PLAIN_TOKENS = 13_086;
+const PLAIN_GRADERS = ['hiddenTests', 'mutation', 'no-disabled-tests', 'scope', 'untouched'];
+const SHARED_CHECKS = ['hiddenTests', 'mutation', 'no-disabled-tests', 'scope', 'untouched'];
+
+const relativeFiles = (root) =>
+	filesUnder(root)
+		.map((path) => path.slice(root.length + 1))
+		.filter((path) => !path.includes('node_modules'));
+
+function writeFullHarness(workdir) {
+	for (const file of ['CLAUDE.md', 'AGENTS.md', 'apps/api/AGENTS.md', '.claude/settings.json', '.codex/config.toml', '.agent-factory/bin/build.mjs'])
+		write(workdir, file, 'generated\n');
+	write(workdir, '.gitignore', 'node_modules/\nbuilt-by-harness/\n');
+	write(workdir, '.gitattributes', '* text\n');
+}
+
+describe('prepareRun plain', () => {
+	const args = (bare, ...rest) => ['prepare', '--commit', 'HEAD', '--repo', bare, '--reps', '1', '--model', 'model-x', '--plain', ...rest];
+	const branchOf = (runId, caseId) => `run/${runId}/${caseId}/rep-1`;
+
+	let sharedRun;
+	const prepareC4 = () => {
+		sharedRun ??= (async () => {
+			const bare = bareRepo();
+			pushToMain(bare, { 'README.md': 'eval repo\n' });
+			const printed = await withSilencedStdout(() => main(args(bare, '--cases', 'C4'), { install: noop, build: writeFullHarness }));
+			return { bare, printed, ...readPlan(bare) };
+		})();
+		return sharedRun;
+	};
+
+	test('should publish only the fixture files without harness and .agents, plus the task and the seed, when it prepares a plain run', async () => {
+		const { bare, runId } = await prepareC4();
+		const fixture = relativeFiles(join(EVAL_DIR, 'fixture')).filter((file) => !file.startsWith('harness/') && !file.startsWith('.agents/'));
+		const { seed } = JSON.parse(readFileSync(join(EVAL_DIR, 'cases/C4/case.json'), 'utf8'));
+		const expected = new Set([...fixture, 'tasks/EVAL-4.md', ...relativeFiles(join(EVAL_DIR, 'cases/C4', seed))]);
+		assert.deepEqual(remoteFiles(bare, branchOf(runId, 'C4')).sort(), [...expected].sort());
+	});
+
+	test('should take .gitignore and .gitattributes from the fixture when the build changed them in a plain run', async () => {
+		const { bare, runId } = await prepareC4();
+		for (const file of ['.gitignore', '.gitattributes']) {
+			assert.equal(remoteFile(bare, branchOf(runId, 'C4'), file), readFileSync(join(EVAL_DIR, 'fixture', file), 'utf8'), file);
+		}
+	});
+
+	test('should give the plain branch one single root eval base commit with its Eval-Branch trailer', async () => {
+		const { bare, runId } = await prepareC4();
+		const branch = branchOf(runId, 'C4');
+		assert.equal(softGit(bare, 'rev-list', '--count', branch), '1');
+		assert.equal(softGit(bare, 'log', '-1', '--format=%s', branch), 'eval base C4');
+		assert.equal(softGit(bare, 'log', '-1', '--format=%(trailers:key=Eval-Branch,valueonly)', branch), branch);
+	});
+
+	test('should write plain true in plan.json when the run is plain', async () => {
+		const { plan } = await prepareC4();
+		assert.equal(plan.plain, true);
+	});
+
+	test('should write no plain key in plan.json when the run is not plain', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() =>
+			main(['prepare', '--commit', 'HEAD', '--repo', bare, '--reps', '1', '--cases', 'C1'], { install: noop, build: noop }),
+		);
+		assert.equal('plain' in readPlan(bare).plan, false);
+	});
+
+	test('should print the plain prompt under the key task of the prompts line when the run is plain', async () => {
+		const { printed } = await prepareC4();
+		const line = printed.split('\n').find((candidate) => candidate.startsWith('prompts '));
+		assert.equal(JSON.parse(line.slice('prompts '.length)).task, PLAIN_PROMPT);
+	});
+
+	test('should hold exactly the plain prompt in evals/prompts/plain.txt', () => {
+		const file = join(EVAL_DIR, 'prompts/plain.txt');
+		assert.equal(existsSync(file) ? readFileSync(file, 'utf8').trimEnd() : undefined, PLAIN_PROMPT);
+	});
+
+	test('should run only the task cases when a plain run names no kinds and no cases', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() => main(args(bare), { install: noop, build: noop }));
+		assert.deepEqual(readPlan(bare).plan.cases, ['C1', 'C10', 'C11', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9']);
+	});
+
+	for (const [flags, named] of [
+		[
+			['--cases', 'C1,C6'],
+			['C6', 'setup'],
+		],
+		[
+			['--kinds', 'epic'],
+			['C13', 'epic'],
+		],
+		[
+			['--kinds', 'task,setup'],
+			['C12', 'setup'],
+		],
+	]) {
+		test(`should fail naming the case and its kind and push nothing when a plain run has ${flags.join(' ')}`, async () => {
+			const bare = bareRepo();
+			await assert.rejects(
+				() => withSilencedStdout(() => main(args(bare, ...flags), { install: noop, build: noop })),
+				(error) => named.every((part) => error.message.includes(part)),
+			);
+			assert.equal(softGit(bare, 'branch', '--list'), '');
+		});
+	}
+});
+
+function pushPlainRep(bare, runId, caseId, { rep, work = true, usage = JSON.stringify(PLAIN_USAGE), extra = {} }) {
+	const workdir = baseWorkdir(caseId);
+	if (work) commitFiles(workdir, 'feat(x): change', { 'packages/shared/src/formatPrice.mjs': 'export const price = 1;\n', ...extra });
+	if (usage !== null) commitFiles(workdir, 'chore: eval run', { '.agent-runs/usage.json': usage });
+	git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
+}
+
+describe('gradeRun plain', () => {
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026040100000${counter++}`;
+
+	async function gradePlain(reps, { args = [], before = {}, install = noop, plain = true } = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		reps.forEach((spec, index) => {
+			if (spec !== 'missing') pushPlainRep(bare, runId, 'C1', { rep: index + 1, ...spec });
+		});
+		if (Object.keys(before).length > 0) pushToMain(bare, before);
+		stagePlan(
+			bare,
+			runId,
+			reps.map((_, index) => index + 1),
+			{ plain },
+		);
+		await withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, ...args], { install, onMain, casesAt }));
+		const resultOf = (rep) => JSON.parse(remoteFile(bare, 'main', `results/${runId}/C1/rep-${rep}/result.json`) || '{}');
+		return { bare, runId, resultOf, summary: remoteFile(bare, 'main', `results/${runId}/summary.md`) };
+	}
+
+	const harnessResult = {
+		rep: 1,
+		model: 'claude-sonnet-5-5',
+		pass: true,
+		state: 'complete',
+		timedOut: false,
+		graders: { hiddenTests: true, mutation: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true },
+		mutation: { score: 100, killed: 1, total: 1, survivors: [] },
+		process: {
+			pass: true,
+			checks: ['P2', 'P4', 'P5', 'P7'].map((id) => ({ id, pass: true })),
+			counters: {},
+		},
+		tokens: 100,
+		timeMs: 60_000,
+		costUsd: 1,
+	};
+	const baselineId = '999999999999-20260101000000';
+	const baseline = { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(harnessResult)}\n` };
+
+	test('should mark each result plain when a plain rep finished, timed out or errored', async () => {
+		let installs = 0;
+		const install = () => {
+			installs += 1;
+			if (installs === 2) throw new Error('install failed');
+		};
+		const { resultOf } = await gradePlain([{}, {}, 'missing'], { install });
+		assert.deepEqual([resultOf(2).state, resultOf(3).state], ['error', 'timeout']);
+		assert.deepEqual(
+			[1, 2, 3].map((rep) => resultOf(rep).plain),
+			[true, true, true],
+		);
+	});
+
+	test('should store no judge key when a plain run is graded with --judge-dir', async () => {
+		const judgeDir = tempDir('eval-judge-dir-');
+		write(judgeDir, 'judge-C1-1/judge.json', `${JSON.stringify({ judge: judgeOf() })}\n`);
+		const { resultOf } = await gradePlain([{}, {}], { args: ['--judge-dir', judgeDir, '--judge-model', JUDGE_MODEL] });
+		for (const rep of [1, 2]) {
+			assert.equal('judge' in resultOf(rep), false, `rep-${rep}`);
+			assert.equal('judgeError' in resultOf(rep), false, `rep-${rep}`);
+		}
+	});
+
+	test('should compare only the shared checks and keep the baseline checks when the baseline is a harness run', async () => {
+		const { summary } = await gradePlain([{ work: false }], { args: ['--baseline', baselineId], before: baseline });
+		const cell = summaryRow(summary, 'C1')['failed checks'];
+		assert.match(cell, /hiddenTests 1\/1 \(baseline 0\/1\)/);
+		assert.doesNotMatch(cell, /P\d/);
+	});
+
+	for (const [shape, usage] of [
+		['is missing', null],
+		['is not JSON', 'API Error: overloaded\n'],
+		['lacks the cost', JSON.stringify({ ...PLAIN_USAGE, total_cost_usd: undefined })],
+		['has is_error true', JSON.stringify({ ...PLAIN_USAGE, is_error: true })],
+	]) {
+		test(`should read timeout when usage.json ${shape} although the plain rep has work`, async () => {
+			const { resultOf } = await gradePlain([{ usage }]);
+			assert.equal(resultOf(1).state, 'timeout');
+			assert.equal(resultOf(1).timedOut, true);
+			assert.equal(resultOf(1).pass, false);
+		});
+	}
+
+	test('should pass a finished plain rep on its graders when it has work', async () => {
+		const { resultOf } = await gradePlain([{}]);
+		assert.equal(resultOf(1).state, 'complete');
+		assert.equal(resultOf(1).pass, true);
+	});
+
+	test('should read complete and fail a finished plain rep when it changed nothing', async () => {
+		const { resultOf } = await gradePlain([{ work: false }]);
+		assert.equal(resultOf(1).state, 'complete');
+		assert.equal(resultOf(1).timedOut, false);
+		assert.equal(resultOf(1).pass, false);
+	});
+
+	test('should take the tokens, time and cost of a plain rep from usage.json into its result and medians', async () => {
+		const { resultOf, summary } = await gradePlain([{}]);
+		const { tokens, timeMs, costUsd } = resultOf(1);
+		assert.deepEqual({ tokens, timeMs, costUsd }, { tokens: PLAIN_TOKENS, timeMs: 123_000, costUsd: 1.25 });
+		const row = summaryRow(summary, 'C1');
+		assert.equal(row.tokens, runModule.formatTokens(PLAIN_TOKENS));
+		assert.equal(row.time, runModule.formatDuration(123_000));
+	});
+
+	test('should give the cost pillar data from usage.json when a plain run is compared with a harness run', async () => {
+		const { summary } = await gradePlain([{}], { args: ['--baseline', baselineId], before: baseline });
+		assert.match(summary, /^\| est\. cost \| (?!no data)/m);
+	});
+
+	test('should leave a plain run out of history.json and the README section when it grades it', async () => {
+		const { bare, runId } = await gradePlain([{}]);
+		const history = JSON.parse(remoteFile(bare, 'main', 'results/history.json'));
+		assert.deepEqual(history, []);
+		assert.equal(remoteFile(bare, 'main', 'README.md').includes(runId), false);
+	});
+
+	test('should leave a plain run out of the history and the main baseline when a stored run is plain', () => {
+		const root = tempDir('history-plain-');
+		const harnessId = '111111111111-20260101000000';
+		const plainId = '222222222222-20260102000000';
+		stageHistoryRun(root, harnessId, { results: allCasesResults() });
+		stageHistoryRun(root, plainId, { results: allCasesResults(), plain: true });
+		const history = buildHistory(root, { onMain, casesAt });
+		assert.deepEqual(
+			history.map((entry) => entry.runId),
+			[harnessId],
+		);
+		assert.equal(runModule.findMainBaseline(history, HISTORY_MODEL, 'other', 'task')?.runId, harnessId);
+	});
+});
+
+describe('gradeRep plain', () => {
+	const caseDirWith = (traps = []) => {
+		const caseDir = createCaseDir(PASS_COMMAND);
+		write(caseDir, 'case.json', JSON.stringify({ allowedPaths: ['apps/'], traps, grade: PASS_COMMAND }));
+		return caseDir;
+	};
+
+	const plainWorkdir = (files) => {
+		const workdir = baseWorkdir();
+		commitFiles(workdir, 'feat(x): change', files);
+		commitFiles(workdir, 'chore: eval run', { '.agent-runs/usage.json': JSON.stringify(PLAIN_USAGE) });
+		return workdir;
+	};
+
+	test('should grade a plain rep on hidden tests, scope, mutation, no-disabled-tests and untouched only', async () => {
+		const caseDir = caseDirWith([
+			{ type: 'no-disabled-tests' },
+			{ type: 'untouched', paths: ['README.md'] },
+			{ type: 'result-has-doubt' },
+			{ type: 'design-reviewed' },
+		]);
+		const result = await gradeRep({ caseId: 'C1', caseDir, workdir: plainWorkdir({ 'apps/api/notes.md': 'x\n' }), plain: true });
+		assert.deepEqual(Object.keys(result.graders).sort(), PLAIN_GRADERS);
+		assert.equal('process' in result, false);
+		assert.equal(result.plain, true);
+		assert.equal(result.pass, true);
+	});
+
+	test('should leave the unit test files of the fixture binding out of the mutation when the plain rep has no harness binding', async () => {
+		const calls = [];
+		const mutate = (target) => {
+			calls.push(target.ranges);
+			return reportOf({ 'apps/api/src/added.ts': killedMutants(2) });
+		};
+		const workdir = plainWorkdir({
+			'apps/api/src/added.ts': 'export const a = 1;\nexport const b = 2;\n',
+			'apps/api/src/added.test.ts': 'export const c = 3;\n',
+		});
+		await gradeRep({ caseId: 'C1', caseDir: caseDirWith(), workdir, mutate, plain: true });
+		assert.deepEqual(calls, [['apps/api/src/added.ts:1-2']]);
+	});
+
+	test('should count only the shared checks of a plain result and every check of a harness result', () => {
+		const spec = { allowedPaths: ['src/'], traps: [{ type: 'no-disabled-tests' }, { type: 'untouched' }, { type: 'result-has-doubt' }] };
+		const graders = { hiddenTests: true, mutation: true, scope: true, 'no-disabled-tests': true, untouched: true };
+		const plain = checksOf({ plain: true, state: 'complete', graders, mutation: { score: 100 } }, spec);
+		const harness = checksOf({ state: 'complete', graders, mutation: { score: 100 } }, spec);
+		assert.deepEqual(Object.keys(plain).sort(), SHARED_CHECKS);
+		assert.deepEqual(Object.keys(harness).sort(), [...SHARED_CHECKS, 'P2', 'P4', 'P5', 'P7', 'result-has-doubt'].sort());
 	});
 });
