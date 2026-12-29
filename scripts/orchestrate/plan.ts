@@ -7,7 +7,7 @@ import { designIndex, digestOf, PLAN } from './paths.ts';
 import type { Entry, EnvPlan, Plan, Run } from './types.ts';
 
 const RISKS = ['normal', 'high'];
-const PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
+export const PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
 
 export function boardCount(run: Run, change: string): number {
 	return read(run, designIndex(change))
