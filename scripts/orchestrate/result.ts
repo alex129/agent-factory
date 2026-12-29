@@ -60,7 +60,7 @@ export function revertPlanner(run: Run) {
 
 function fixedAfterLastReview(run: Run, end: string): string[] {
 	if (end !== 'needs-decision') return [];
-	return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].filter((path) => has(run, path)).flatMap((path) => fixListIds(run, path));
+	return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].flatMap((path) => fixListIds(run, path));
 }
 
 function openFindingLists(run: Run, end: string): string[] {

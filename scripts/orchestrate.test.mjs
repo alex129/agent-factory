@@ -2540,7 +2540,10 @@ describe('next: the findings and the plan of the result file', () => {
 		const { run } = reviewed([]);
 		const path = '.agent-runs/plan_none.md';
 		write(run.root, path, arrangePlan(read(run.root, path)));
-		const text = resultAfterSummary(run);
+		return planSectionIn(resultAfterSummary(run));
+	}
+
+	function planSectionIn(text) {
 		return (text.split(/^## /m).find((section) => section.startsWith('Plan\n')) ?? '').slice('Plan\n'.length).trim();
 	}
 
@@ -2560,14 +2563,21 @@ describe('next: the findings and the plan of the result file', () => {
 	}
 
 	test('should print one line per entry when the plan file holds only the block', () => {
-		const section = planSectionOf(() => `# Plan\n\n\`\`\`json plan\n${JSON.stringify(planOf(), null, 2)}\n\`\`\`\n`);
+		const plan = planOf();
+		plan.entries.push({ ...plan.entries[0], id: 'EVAL-2', title: 'Order tax', summary: 'order tax' });
+		const { run, launch } = startCycle({ plan });
+		submit(run, launch, 'Status: in progress\n');
+		submit(run, launchOf(okNext(run), 'developer'), 'Status: in progress\n');
 
+		const section = planSectionIn(resultAfterSummary(run));
+
+		assert.ok(metricsOf(run).includes('end early'), metricsOf(run).join('\n'));
 		assert.deepEqual(
 			section
 				.split('\n')
 				.filter((line) => line !== '')
 				.map((line) => line.replace(/^- /, '')),
-			['EVAL-1 — order total'],
+			['EVAL-1 — order total', 'EVAL-2 — order tax'],
 		);
 	});
 });

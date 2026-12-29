@@ -10282,7 +10282,7 @@ function revertPlanner(run) {
 }
 function fixedAfterLastReview(run, end) {
   if (end !== "needs-decision") return [];
-  return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].filter((path6) => has(run, path6)).flatMap((path6) => fixListIds(run, path6));
+  return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].flatMap((path6) => fixListIds(run, path6));
 }
 function openFindingLists(run, end) {
   const fixed2 = fixedAfterLastReview(run, end);
