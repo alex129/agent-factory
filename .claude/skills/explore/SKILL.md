@@ -168,7 +168,7 @@ environments: [<environment id>, <environment id>]  # only the affected ones, id
 
 ## Design checks
 <!-- Present only when the exploration has a design (Gate Before Issue › Design groups) -->
-| Pantalla | Lámina | Check (a–g) | Hallazgo | Decisión | Fuente (captura / spec / código) |
+| Pantalla | Lámina | Check (a–h) | Hallazgo | Decisión | Fuente (captura / spec / código) |
 |---|---|---|---|---|---|
 
 ## Decisions
@@ -272,6 +272,7 @@ The issue text (scope, acceptance criteria, Agent notes) leaves no decision to i
   - (e) Constraints vs plan: every "do not change" of the plan (a file, a shared component, a screen or board) against each task, `Motion:` line and board that needs it changed.
   - (f) Surfaces without a board: every Affected Surface of a UI environment whose look changes and has no `Pantallas:` line gets a board or the decision «sigue el patrón de <pantalla existente>».
   - (g) Capturable boards: every `Pantallas:` line is a state of a real screen that a UI-evidence capture can reproduce; a comparison or illustration board stays in the design as reference, outside the `Pantallas:` lines; and a test task of the group names one capture per `Pantallas:` line.
+  - (h) Board vs rules: each state and control a board draws can happen under the rules of today's code (a lock, a validation, a permission, the order of the steps), read in the code that decides it; one that cannot is an Open Item.
   - Sources in the order of the shared components procedure: capture, then spec, then code; `/explore` writes no specs. A new screen with no code compares with the most similar screen, or records one row for that screen in the `## Design checks` table with the reason in Hallazgo and `n/a` as its Decisión (a valid decision).
   - Record one row per finding in the `## Design checks` table, at least one row per `Pantallas:` line and, for check (a), at least one per board a `Design:` line names as reference: a line or reference board with no finding records `sin hallazgos` in Hallazgo, `n/a` in Decisión and its source. Every finding is an Open Item of Gate Before Issue › 1 (no new flow). An unattended run asks nothing: the findings stay open and the gate blocks the issue until a person decides.
   - Default: the board wins unless the person decides otherwise; a decision to differ from a board goes to the Design's `Desviaciones decididas:` line.

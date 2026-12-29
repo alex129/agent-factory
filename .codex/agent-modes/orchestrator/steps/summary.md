@@ -28,7 +28,7 @@ Write `.agent-runs/summary_none.md` with one quoted heredoc: the **Summary** and
   _Answer «a» or «b» in this thread._
   ```
 
-  Every Doubt starts with a one-line Title, the key `deliver-pr` › Comments and › Resume match its comment by. A deviation from the design that is neither a planned shared-component change (`steps/design.md`) nor listed in the issue's `Desviaciones decididas:` is always a Doubt flagged `what-change`, never a Decision.
+  Every Doubt starts with a one-line Title, the key `deliver-pr` › Comments and › Resume match its comment by. Whether a deviation from the design is a Doubt is decided by `steps/decide-findings.md` › Design differences.
 - **Follow-ups** are in the shape of their entry files:
 
   ```
