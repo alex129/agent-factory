@@ -567,6 +567,15 @@ describe('generated role bodies', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('should name the security-review skill under each provider skills folder when the harness builds the security reviewer', () => {
+		const claude = fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/reviewer-security.md`);
+		const codex = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/reviewer-security.toml`);
+		assert.deepEqual(
+			[claude.includes('.claude/skills/security-review/SKILL.md'), codex.includes('.codex/skills/security-review/SKILL.md')],
+			[true, true],
+		);
+	});
+
 	test('generate no agent for the review core itself', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
