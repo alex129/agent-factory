@@ -92,6 +92,7 @@ Any other id is one of the project's test kinds:
 | `run_file` | string | yes | Command for given files, run from the repository root, with `<file>…` |
 | `dir` | string | no | Directory the file paths are relative to |
 | `before` | list of string | no | Commands run once before the first `run_file` that names them |
+| `ready` | string | no | A command that proves what the kind needs to run, for instance its browser. The step engine runs it at the start of a run, before the first developer launch, only for the environments of the plan and once per distinct command; a failure stops the run there, and each `next` runs it again until it passes. A success is not run again in that run |
 | `checks` | list of string | no | Static commands run when the block touched files of the kind (with `<files>`) |
 | `captures` | boolean | yes | The kind produces UI captures |
 | `in_session` | boolean | yes | The developer runs it when it writes it; otherwise only the final run does. With `ci.ui_evidence.branch` set, the final run at delivery also runs the block's files of the `captures` kinds, whatever `in_session` says |
