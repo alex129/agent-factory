@@ -55,7 +55,7 @@ On an installed harness (`harness/instructions.md` differs from the template `in
 
 - what `check` reports: what `/setup` can write comes with what it will write, and the rest with the fix `check` gives, left to you;
 - the test commands that fail, each with the value it will write: it may replace a `dir`, `run_file` or unit check shown failing;
-- apart, the optional things the project lacks (for instance a test type, the code graph, LSP references, a linter or a security review).
+- apart, the optional things the project lacks (for instance a test type, the code graph, LSP references, a linter, a security review or the `ready` command of a test kind that captures the UI, which proves its browser at the start of each run, before any code is written).
 
 Reply «yes» to write what is missing, or «yes, 3, 5» to also add those optional lines. A declined option is not stored, so the next run lists it again. With nothing missing and nothing optional, it says so and writes nothing. It never rewrites `harness/instructions.md`, the rules, the slots or an existing skill, and it adds no convention template and no app or package created after the first setup.
 

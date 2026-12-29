@@ -8,6 +8,8 @@ export const STOPPED = `${RUNS}/end_stopped.md`;
 export const PROTECTED_LOCK = `${RUNS}/${PROTECTED_LOCK_NAME}`;
 export const ENGINE = 'node .agent-factory/bin/orchestrate.mjs';
 
+export const fixList = (name: string) => `${RUNS}/fixlist_${name}.md`;
+
 export const launchFile = (name: string) => `${RUNS}/launch_${name}.md`;
 
 export const answerFile = (name: string) => `${RUNS}/answer_${name}.md`;

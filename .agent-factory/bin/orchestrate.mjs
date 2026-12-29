@@ -7661,6 +7661,7 @@ var KIND_FIELDS = {
   dir: optional(STRING),
   before: optional(STRINGS),
   checks: optional(STRINGS),
+  ready: optional(STRING),
   captures: BOOLEAN,
   in_session: BOOLEAN
 };
@@ -8121,6 +8122,7 @@ var RESULT = `${RUNS}/result_none.md`;
 var STOPPED = `${RUNS}/end_stopped.md`;
 var PROTECTED_LOCK = `${RUNS}/${PROTECTED_LOCK_NAME}`;
 var ENGINE = "node .agent-factory/bin/orchestrate.mjs";
+var fixList = (name) => `${RUNS}/fixlist_${name}.md`;
 var launchFile = (name) => `${RUNS}/launch_${name}.md`;
 var answerFile = (name) => `${RUNS}/answer_${name}.md`;
 var lockFile = (env) => `${RUNS}/red-lock_${env}.md`;
@@ -9598,14 +9600,25 @@ function uncoveredTests(run, number, harnessTestReplaces) {
   return missing;
 }
 
-// scripts/orchestrate/dist-build.ts
+// scripts/orchestrate/command-log.ts
 import { spawnSync as spawnSync4 } from "node:child_process";
 var TAIL_LINES = 40;
-function failure(run, command, log) {
+function runLogged(run, command, log) {
+  const ran = spawnSync4("bash", ["-c", command], { cwd: run.cwd, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+  if (ran.status === 0) return true;
+  write(run, log, `${ran.stdout}${ran.stderr}`);
+  return false;
+}
+function failureText(run, command, log) {
   const tail = read(run, log).trimEnd().split("\n").slice(-TAIL_LINES).join("\n");
-  return new Stop(`dist_build failed: ${command}
+  return `${command}
 ${tail}
-(whole output: ${log})`, "early", { failed: "dist_build" });
+(whole output: ${log})`;
+}
+
+// scripts/orchestrate/dist-build.ts
+function failure(run, command, log) {
+  return new Stop(`dist_build failed: ${failureText(run, command, log)}`, "early", { failed: "dist_build" });
 }
 function buildDist(run, number) {
   const command = run.binding.tests.verification.dist_build;
@@ -9614,9 +9627,7 @@ function buildDist(run, number) {
   const log = `${RUNS}/${mark}.log`;
   if (accepted(run, `${mark}_failed`)) throw failure(run, command, log);
   if (accepted(run, mark)) return;
-  const built = spawnSync4("bash", ["-c", command], { cwd: run.cwd, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
-  if (built.status === 0) return accept(run, mark);
-  write(run, log, `${built.stdout}${built.stderr}`);
+  if (runLogged(run, command, log)) return accept(run, mark);
   accept(run, `${mark}_failed`);
   throw failure(run, command, log);
 }
@@ -10289,8 +10300,15 @@ function revertPlanner(run) {
     register(run, "decision", "Rollback: not assessed \u2014 the revert-planner left no report");
   }
 }
-function unresolvedFindings(run) {
-  return roundFindings(run, "none", run.round).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} \u2014 ${item.claim}`);
+function fixedAfterLastReview(run, end) {
+  if (end !== "needs-decision") return [];
+  return [fixList(`r${run.round}`), fixList(`r${run.round}b`)].flatMap((path6) => fixListIds(run, path6));
+}
+function openFindingLists(run, end) {
+  const fixed2 = fixedAfterLastReview(run, end);
+  const findings = roundFindings(run, "none", run.round);
+  const linesOf = (wasFixed) => findings.filter((item) => fixed2.includes(item.id) === wasFixed).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} \u2014 ${item.claim}`);
+  return [...list("Unresolved findings", linesOf(false)), ...list("Fixed after the last review, not reviewed again", linesOf(true))];
 }
 function rejectedFindings(run) {
   return runFiles(run, /^review_none_r\d+\.md$/).flatMap(
@@ -10307,10 +10325,11 @@ function rollbackSection(run) {
   const rollback = read(run, REVERT).split(/^### [^\n]*$/m).at(-1)?.trim();
   return [`## ${run.binding.reports?.sections?.rollback ?? "Rollback"}`, rollback ?? ""];
 }
-var planSection = (run) => run.plan ? [
-  "## Plan",
-  read(run, PLAN).replace(/^# .*\n/, "").trim()
-] : [];
+function planProse(run) {
+  return read(run, PLAN).replace(/\r/g, "").replace(PLAN_BLOCK, "").replace(/^# .*\n/, "").trim();
+}
+var planEntryLines = (run) => requiredPlan(run).entries.map((entry2) => `${entry2.id} \u2014 ${entry2.summary}`).join("\n");
+var planSection = (run) => run.plan ? ["## Plan", planProse(run) || planEntryLines(run)] : [];
 var verdictLabel = (stop, end) => end === "approved" ? "APPROVED" : `unapproved \u2014 ${stop ?? end}`;
 function summarySections(run, stop, end, start) {
   const doubts = entries(run, "doubts");
@@ -10340,7 +10359,7 @@ function writeResult(run, { stop, end }) {
     "## Review",
     `Verdict: ${verdictLabel(stop, end)}`,
     ...list("Rejected findings", rejectedFindings(run)),
-    ...end === "approved" ? [] : list("Unresolved findings", unresolvedFindings(run)),
+    ...end === "approved" ? [] : openFindingLists(run, end),
     ...rollback,
     section2,
     "## deliver-pr Inputs",
@@ -10907,7 +10926,7 @@ var COMMAND_MAX_BUFFER = 256 * 1024 * 1024;
 var USAGE2 = "usage: node .agent-factory/bin/ctx.mjs --file <path> [--lines a-b] [--tests] [--consumers] [--conventions <env>] | --diff <base> [--siblings] [--rules]";
 var UsageError = class extends Error {
 };
-var failureText = (error) => `ctx: ${error.message}
+var failureText2 = (error) => `ctx: ${error.message}
 ${error instanceof UsageError ? `${USAGE2}
 ` : ""}`;
 
@@ -11116,7 +11135,7 @@ function consumersOf(run, file) {
     return { file, text: `## file ${file}
 ${consumers}`, failed: false, files: consumers.split("\n").slice(1) };
   } catch (error) {
-    return { file, text: `${file}: ctx failed: ${failureText(error).trim()}`, failed: true, files: [] };
+    return { file, text: `${file}: ctx failed: ${failureText2(error).trim()}`, failed: true, files: [] };
   }
 }
 function withoutGenerated(run, files) {
@@ -11279,8 +11298,38 @@ function lockProtectedTests(run) {
 `).join(""));
 }
 
+// scripts/orchestrate/ready.ts
+var MARK = "ready";
+var LOG = `${RUNS}/ready.log`;
+function readyCommands(run) {
+  const planned = new Set(requiredPlan(run).entries.flatMap((entry2) => entry2.envs.map((env) => env.env)));
+  const kinds = testKinds(run.binding).filter((kind) => planned.has(kind.environment));
+  return unique(kinds.flatMap((kind) => kind.ready ?? []));
+}
+function stopNotReady(run, command) {
+  recordEnd(run, "early");
+  return halt(run, {
+    id: MARK,
+    title: "stopped: a ready command failed before any code was written",
+    notes: [`ready failed: ${failureText(run, command, LOG)}`, "Fix it, then run `next` again."],
+    last: true
+  });
+}
+function forgetEarlyEnd(run) {
+  const lines = metrics(run).split("\n");
+  const kept = lines.filter((line) => line !== endLine("early"));
+  if (kept.length < lines.length) write(run, METRICS, kept.join("\n"));
+}
+function proveReady(run) {
+  if (accepted(run, MARK) || /^implement start /m.test(metrics(run))) return;
+  const commands = readyCommands(run);
+  const failed = commands.find((command) => !runLogged(run, command, LOG));
+  if (failed !== void 0) stopNotReady(run, failed);
+  forgetEarlyEnd(run);
+  if (commands.length > 0) accept(run, MARK);
+}
+
 // scripts/orchestrate/review.ts
-var fixList = (name) => `${RUNS}/fixlist_${name}.md`;
 function stalled(run, round) {
   const critical = (number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, "m"))?.[1] ?? 0);
   let count = 0;
@@ -11418,6 +11467,7 @@ function advance(run, state) {
 function walk(run) {
   if (!has(run, PLAN)) return stopBeforeImplementing(run);
   loadRunPlan(run);
+  proveReady(run);
   lockProtectedTests(run);
   const state = { round: 1, base: "", delivery: 1, review: true, end: null, stop: null };
   try {
