@@ -53,6 +53,7 @@ interface Usage {
 	modelUsage: Record<string, ModelUsage>;
 	duration_ms: number;
 	total_cost_usd: number;
+	is_error?: unknown;
 }
 
 function isModelUsage(value: unknown) {
@@ -82,8 +83,17 @@ function modelTokens({ inputTokens, outputTokens, cacheReadInputTokens, cacheCre
 	return bucketTotal({ input: inputTokens, output: outputTokens, cacheRead: cacheReadInputTokens, cacheCreation: cacheCreationInputTokens });
 }
 
+function usageOf(workdir: string) {
+	return parseUsage(readIfExists(join(workdir, '.agent-runs', 'usage.json')) ?? '');
+}
+
+export function hasFinishedSession(workdir: string) {
+	const usage = usageOf(workdir);
+	return usage !== null && usage.is_error !== true;
+}
+
 export function readUsage(workdir: string) {
-	const usage = parseUsage(readIfExists(join(workdir, '.agent-runs', 'usage.json')) ?? '');
+	const usage = usageOf(workdir);
 	if (usage === null) return { tokens: null, timeMs: null, costUsd: null };
 	return { tokens: sumOf(Object.values(usage.modelUsage).map(modelTokens)), timeMs: usage.duration_ms, costUsd: usage.total_cost_usd };
 }

@@ -8,8 +8,8 @@ import { CASES_DIR, DEFAULT_REPO, PROMPTS_DIR } from './paths.ts';
 import { planOutput, planRun } from './plan.ts';
 import { commitHarnessOnMain, createRepBranch } from './publish.ts';
 import { checkoutMain, resolveCommit } from './repo.ts';
-import { KINDS, parseKinds } from './spec.ts';
-import type { CaseSpec, Plan } from './types.ts';
+import { KINDS, kindOf, parseKinds } from './spec.ts';
+import type { CaseSpec, Kind, Plan } from './types.ts';
 import { prepareWorkdir } from './workdir.ts';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -31,9 +31,13 @@ export interface PrepareRequest {
 
 function runOptions({ argv, ...direct }: PrepareRequest) {
 	const parsed = optionsFromArgv(argv, ['commit', 'cases', 'reps', 'model', 'repo', 'kinds'], ['plain']);
+	const plain = direct.plain ?? parsed.plain !== undefined;
+	const everyKind: Kind[] = plain ? ['task'] : KINDS;
 	const {
 		commit: ref,
-		caseIds = parsed.cases === undefined ? fullRunCaseIds(parsed.kinds === undefined ? KINDS : parseKinds(parsed.kinds)) : parsed.cases.split(','),
+		caseIds = parsed.cases === undefined
+			? fullRunCaseIds(parsed.kinds === undefined ? everyKind : parseKinds(parsed.kinds))
+			: parsed.cases.split(','),
 		reps = Number(parsed.reps ?? DEFAULT_REPS),
 		model = parsed.model ?? DEFAULT_MODEL,
 		repo = parsed.repo ?? DEFAULT_REPO,
@@ -43,7 +47,7 @@ function runOptions({ argv, ...direct }: PrepareRequest) {
 		setup = build ?? setupHarness,
 	} = { ...direct, commit: direct.commit ?? parsed.commit };
 	if (ref === undefined) throw new Error('--commit <ref> is required');
-	return { ref, caseIds, reps, model, repo, now, install, build, setup };
+	return { ref, caseIds, reps, model, repo, now, install, build, setup, plain };
 }
 
 interface Publication {
@@ -66,29 +70,36 @@ function publishRun({ plan, specs, repo, install, build, setup }: Publication) {
 		} finally {
 			rmSync(treeDir, { recursive: true, force: true });
 		}
-		for (const entry of plan.branches) createRepBranch(entry, { mainDir, spec: specs[entry.caseId] ?? readCaseSpec(entry.caseId), setup });
+		for (const entry of plan.branches) {
+			const spec = specs[entry.caseId] ?? readCaseSpec(entry.caseId);
+			createRepBranch(entry, { mainDir, spec, setup, plain: plan.plain === true });
+		}
 		git(mainDir, ['push', '-q', 'origin', ...plan.branches.map(({ branch }) => `refs/heads/${branch}:refs/heads/${branch}`)]);
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
 }
 
-function prompts() {
-	return Object.fromEntries(
-		KINDS.filter((kind) => existsSync(join(PROMPTS_DIR, `${kind}.txt`))).map((kind) => [
-			kind,
-			readFileSync(join(PROMPTS_DIR, `${kind}.txt`), 'utf8').trim(),
-		]),
-	);
+function prompts(plain: boolean) {
+	const fileOf = (kind: Kind) => join(PROMPTS_DIR, `${plain && kind === 'task' ? 'plain' : kind}.txt`);
+	return Object.fromEntries(KINDS.filter((kind) => existsSync(fileOf(kind))).map((kind) => [kind, readFileSync(fileOf(kind), 'utf8').trim()]));
+}
+
+function assertTaskCases(specs: Record<string, CaseSpec>) {
+	for (const [caseId, spec] of Object.entries(specs)) {
+		const kind = kindOf(spec, caseId);
+		if (kind !== 'task') throw new Error(`a plain run takes task cases only; case ${caseId} is of kind ${kind}`);
+	}
 }
 
 export async function prepareRun(request: PrepareRequest) {
-	const { ref, caseIds, reps, model, repo, now, install, build, setup } = runOptions(request);
+	const { ref, caseIds, reps, model, repo, now, install, build, setup, plain } = runOptions(request);
 	const commit = resolveCommit(ref);
 	const runId = `${commit}-${utcStamp(now)}`;
 	const specs = Object.fromEntries(caseIds.map((caseId) => [caseId, readCaseSpec(caseId)]));
-	const plan = planRun({ runId, commit, model, caseIds, reps, specs });
+	if (plain) assertTaskCases(specs);
+	const plan = planRun({ runId, commit, model, caseIds, reps, specs, plain });
 	publishRun({ plan, specs, repo, install, build, setup });
-	process.stdout.write(planOutput(runId, plan.branches, prompts()));
+	process.stdout.write(planOutput(runId, plan.branches, prompts(plain)));
 	return { runId, branches: plan.branches };
 }

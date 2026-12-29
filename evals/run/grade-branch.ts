@@ -5,6 +5,7 @@ import { readJsonFile } from './files.ts';
 import { git } from './git.ts';
 import { gradeRep } from './grade-rep.ts';
 import { CASES_DIR } from './paths.ts';
+import { hasFinishedSession } from './records.ts';
 import { checkoutRep, evalBase } from './repo.ts';
 import { kindOf } from './spec.ts';
 import type { Branch, Mutate, RepResult } from './types.ts';
@@ -20,6 +21,7 @@ interface Target {
 	entry: Branch;
 	install: (workdir: string) => void;
 	mutate: Mutate;
+	plain: boolean;
 }
 
 function failedResult(caseId: string, state: 'timeout' | 'error', error?: string): RepResult {
@@ -38,18 +40,20 @@ function failedResult(caseId: string, state: 'timeout' | 'error', error?: string
 	};
 }
 
-export function gradeBranch({ repo, entry, install, mutate }: Target): Graded {
+export function gradeBranch({ repo, entry, install, mutate, plain }: Target): Graded {
 	const caseDir = join(CASES_DIR, entry.caseId);
 	const workdir = checkoutRep(repo, entry.branch);
-	const timeout = { result: failedResult(entry.caseId, 'timeout') };
-	if (workdir === null) return timeout;
+	const failed = (state: 'timeout' | 'error', error?: string) => ({
+		result: { ...failedResult(entry.caseId, state, error), ...(plain ? { plain } : {}) },
+	});
+	if (workdir === null) return failed('timeout');
 	try {
-		if (evalBase(workdir).unchanged) return timeout;
+		if (evalBase(workdir).unchanged || (plain && !hasFinishedSession(workdir))) return failed('timeout');
 		install(workdir);
-		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir, mutate });
+		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir, mutate, plain });
 		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
 	} catch (error) {
-		return { result: failedResult(entry.caseId, 'error', (error as Error).message) };
+		return failed('error', (error as Error).message);
 	} finally {
 		rmSync(workdir, { recursive: true, force: true });
 	}
@@ -57,7 +61,7 @@ export function gradeBranch({ repo, entry, install, mutate }: Target): Graded {
 
 export function judgeOfRep(judgeDir: string, entry: Branch, result: RepResult) {
 	const spec = readCaseSpec(entry.caseId);
-	if (kindOf(spec, entry.caseId) === 'setup' || result.timedOut || result.changedFiles?.length === 0) return {};
+	if (result.plain || kindOf(spec, entry.caseId) === 'setup' || result.timedOut || result.changedFiles?.length === 0) return {};
 	const file = join(judgeDir, `judge-${entry.caseId}-${entry.rep}`, 'judge.json');
 	if (!existsSync(file)) return { judge: null, judgeError: 'missing' };
 	try {

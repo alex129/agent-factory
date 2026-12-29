@@ -8,9 +8,10 @@ interface Planned {
 	caseIds: string[];
 	reps: number;
 	specs: Record<string, CaseSpec>;
+	plain: boolean;
 }
 
-export function planRun({ runId, commit, model, caseIds, reps, specs }: Planned): Plan {
+export function planRun({ runId, commit, model, caseIds, reps, specs, plain }: Planned): Plan {
 	const branches = caseIds.flatMap((caseId) =>
 		Array.from({ length: reps }, (_, index) => ({
 			caseId,
@@ -19,7 +20,7 @@ export function planRun({ runId, commit, model, caseIds, reps, specs }: Planned)
 			branch: `run/${runId}/${caseId}/rep-${index + 1}`,
 		})),
 	);
-	return { runId, commit, model, cases: caseIds, reps, branches };
+	return { runId, commit, model, cases: caseIds, reps, branches, ...(plain ? { plain } : {}) };
 }
 
 export function planOutput(runId: string, branches: Branch[], prompts: Record<string, string>) {

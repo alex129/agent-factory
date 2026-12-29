@@ -80,7 +80,7 @@ export function buildHistory(mainDir: string, { onMain = defaultOnMain, casesAt 
 	const history: HistoryEntry[] = [];
 	for (const runId of readdirSync(resultsRoot).sort(byRunTime)) {
 		const plan = readPlan(mainDir, runId);
-		if (plan === undefined) continue;
+		if (plan === undefined || plan.plain === true) continue;
 		if (!onMain(plan.commit)) continue;
 		const runDir = join(resultsRoot, runId);
 		const aggregates = aggregateRun(runDir, plan.cases, { reps: plan.reps, model: plan.model });

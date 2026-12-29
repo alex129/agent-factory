@@ -15,7 +15,7 @@ on:
         default: '3'
         type: string
       kinds:
-        description: Comma-separated case kinds (empty = every kind)
+        description: Comma-separated case kinds (empty = every kind, or task with plain)
         required: false
         default: ''
         type: string
@@ -24,6 +24,11 @@ on:
         required: false
         default: ''
         type: string
+      plain:
+        description: Run the task cases with plain Claude Code, with none of the harness files
+        required: false
+        default: false
+        type: boolean
       model:
         description: Model the orchestrator runs on
         required: false
@@ -171,12 +176,14 @@ jobs:
           REPS: ${{ inputs.reps || '3' }}
           KINDS: ${{ inputs.kinds }}
           CASES: ${{ inputs.cases }}
+          PLAIN: ${{ inputs.plain }}
           INPUT_MODEL: ${{ inputs.model }}
         run: |
           model="${INPUT_MODEL:-$EVAL_MODEL}"
           args=()
           if [ -n "$KINDS" ]; then args+=(--kinds "$KINDS"); fi
           if [ -n "$CASES" ]; then args+=(--cases "$CASES"); fi
+          if [ "$PLAIN" = true ]; then args+=(--plain); fi
           node evals/run.ts prepare --commit "$SHA" --reps "$REPS" --model "$model" "${args[@]}" | tee prepare.log
           echo "model=$model" >> "$GITHUB_OUTPUT"
           run=$(sed -n 's/^run //p' prepare.log | head -n 1)
@@ -231,6 +238,13 @@ jobs:
         continue-on-error: true
         run: npm i -g @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION
 
+      - name: Install plain dependencies
+        if: inputs.plain
+        continue-on-error: true
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chromium
+
       - name: Run task
         continue-on-error: true
         timeout-minutes: 50
@@ -245,10 +259,11 @@ jobs:
           PROMPT: ${{ fromJSON(needs.prepare.outputs.prompts)[matrix.kind] }}
           MODEL: ${{ needs.prepare.outputs.model }}
           KIND: ${{ matrix.kind }}
+          PLAIN: ${{ inputs.plain }}
         run: |
           n="${CASE#C}"
           args=(-p "${PROMPT//\{n\}/$n}" --model "$MODEL" --permission-mode bypassPermissions)
-          if [ "$KIND" = setup ]; then
+          if [ "$KIND" = setup ] || [ "$PLAIN" = true ]; then
             claude "${args[@]}" --output-format json | tee "$RUNNER_TEMP/usage.json"
           else
             claude "${args[@]}"
@@ -266,10 +281,22 @@ jobs:
           git commit --no-verify -m "chore: setup usage" -- .agent-runs/usage.json
           git push origin "HEAD:refs/heads/$BRANCH"
 
+      - name: Push plain run
+        if: always() && inputs.plain
+        continue-on-error: true
+        env:
+          BRANCH: run/${{ needs.prepare.outputs.run }}/${{ matrix.case }}/rep-${{ matrix.rep }}
+        run: |
+          mkdir -p .agent-runs
+          cp "$RUNNER_TEMP/usage.json" .agent-runs/usage.json
+          git add -A
+          git commit --no-verify -m "chore: eval run records"
+          git push origin "HEAD:refs/heads/$BRANCH"
+
   judge:
     name: Judge ${{ matrix.case }} ${{ matrix.rep }}
     needs: [prepare, rep]
-    if: always() && needs.prepare.outputs.run != ''
+    if: always() && needs.prepare.outputs.run != '' && !inputs.plain
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
