@@ -270,6 +270,13 @@ function init(args, { cwd, now }) {
   if (!args.includes("--no-tokens") && !resume) writeFileSync2(join4(directory, "tokens.md"), "");
 }
 
+// hooks/lib/run-record.ts
+var CONVENTIONS_LINE = /^conventions (.*)$/gm;
+function recordedConventions(text) {
+  const line = [...text.matchAll(CONVENTIONS_LINE)].at(-1)?.[1] ?? "";
+  return line.split(",").map((entry2) => entry2.trim()).filter(isNonEmptyString);
+}
+
 // scripts/run-state/tree.ts
 import { copyFileSync, existsSync as existsSync3, mkdtempSync, rmSync as rmSync3, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -339,6 +346,12 @@ function baseOp(value, op) {
   if (!isSingleWord(value)) throw new Refusal(`base value in op "${op}" needs a value with no whitespace`);
   return `base ${value}`;
 }
+function conventionsOp([value], { op, text }) {
+  const paths = value.split(",");
+  if (paths.includes("")) throw new Refusal(`conventions value in op "${op}" holds an empty path`);
+  if (!isSingleWord(value)) throw new Refusal(`conventions value in op "${op}" needs a value with no whitespace`);
+  return `conventions ${[.../* @__PURE__ */ new Set([...recordedConventions(text), ...paths])].join(",")}`;
+}
 function assignmentOp([key, value], context) {
   if (key === "base") return baseOp(value, context.op);
   if (COUNTERS.includes(key)) {
@@ -357,6 +370,7 @@ var RULES = [
   [/^(\w+):(start|end)$/, phaseOp],
   [/^round:(\d+):(\w+):start$/, roundOp],
   [/^(\w+)\+1$/, incrementOp],
+  [/^conventions\+=([\s\S]*)$/, conventionsOp],
   [/^(\w+)=([\s\S]*)$/, assignmentOp]
 ];
 function opLine(context) {

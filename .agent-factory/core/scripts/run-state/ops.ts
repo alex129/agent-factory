@@ -1,3 +1,4 @@
+import { recordedConventions } from '../../hooks/lib/run-record.ts';
 import { endRule, verificationRule } from './end-rule.ts';
 import { headSha } from './git.ts';
 import {
@@ -68,6 +69,13 @@ function baseOp(value: string, op: string) {
 	return `base ${value}`;
 }
 
+function conventionsOp([value]: string[], { op, text }: OpContext) {
+	const paths = value.split(',');
+	if (paths.includes('')) throw new Refusal(`conventions value in op "${op}" holds an empty path`);
+	if (!isSingleWord(value)) throw new Refusal(`conventions value in op "${op}" needs a value with no whitespace`);
+	return `conventions ${[...new Set([...recordedConventions(text), ...paths])].join(',')}`;
+}
+
 function assignmentOp([key, value]: string[], context: OpContext) {
 	if (key === 'base') return baseOp(value, context.op);
 	if (COUNTERS.includes(key)) {
@@ -87,6 +95,7 @@ const RULES: Rule[] = [
 	[/^(\w+):(start|end)$/, phaseOp],
 	[/^round:(\d+):(\w+):start$/, roundOp],
 	[/^(\w+)\+1$/, incrementOp],
+	[/^conventions\+=([\s\S]*)$/, conventionsOp],
 	[/^(\w+)=([\s\S]*)$/, assignmentOp],
 ];
 

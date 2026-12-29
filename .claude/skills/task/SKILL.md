@@ -117,7 +117,7 @@ Present the gathered context and suggest next steps:
 **Convention changes**: {the paths of the issue's `Convention changes: <path>[, <path>]` line, or None}
 ```
 
-`.agent-factory/core/roles/orchestrator.md` › Run record passes `init` a `**Base**:` branch other than `main` as `base=<branch>` and the `**Epic**:` id as `epic=<id>`, and the `**Convention changes**:` paths as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc, a linter config of `ci.lint_config` or a project skill.
+`.agent-factory/core/roles/orchestrator.md` › Run record passes `init` a `**Base**:` branch other than `main` as `base=<branch>` and the `**Epic**:` id as `epic=<id>`, and the `**Convention changes**:` paths as `conventions=<paths>`: it is the permission an implementation starts with to change a conventions doc, a linter config of `ci.lint_config` or a project skill, and `conventions+=<paths>` adds the one a pull request answer grants (`deliver-pr` › Review comments in later turns).
 
 `.claude/agent-modes/orchestrator/steps/plan.md` registers the `**Doubts**:` line's Doubts as `doubt` entries.
 
