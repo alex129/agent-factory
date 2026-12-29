@@ -148,6 +148,24 @@ describe('the tests of an environment', () => {
 		assert.match(message, /twice|unique|duplicate/i);
 	});
 
+	test('should accept ready when a test kind declares it', () => {
+		const binding = bindingOf([environment('api', { tests: [e2e('api', { ready: 'prove-browser' })] })]);
+
+		assert.doesNotThrow(() => parse(binding));
+	});
+
+	test('should require a string when ready of a test kind is not one', () => {
+		const message = failureOf(() => parse(bindingOf([environment('api', { tests: [e2e('api', { ready: ['prove-browser'] })] })])));
+
+		assert.match(message, /environments\[api\]\.tests\[e2e\]\.ready must be a string/);
+	});
+
+	test('should reject ready as an unknown key when the unit kind declares it', () => {
+		const message = failureOf(() => parse(bindingOf([environment('api', { tests: [unit('api', { ready: 'prove-browser' })] })])));
+
+		assert.match(message, /environments\[api\]\.tests\[unit\]\.ready is not a known key/);
+	});
+
 	test('should accept the same kind id in two environments', () => {
 		const binding = bindingOf([environment('api', { tests: [e2e('api')] }), environment('web', { tests: [e2e('web')] })]);
 

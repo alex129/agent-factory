@@ -7661,6 +7661,7 @@ var KIND_FIELDS = {
   dir: optional(STRING),
   before: optional(STRINGS),
   checks: optional(STRINGS),
+  ready: optional(STRING),
   captures: BOOLEAN,
   in_session: BOOLEAN
 };
@@ -9589,14 +9590,25 @@ function uncoveredTests(run, number, harnessTestReplaces) {
   return missing;
 }
 
-// scripts/orchestrate/dist-build.ts
+// scripts/orchestrate/command-log.ts
 import { spawnSync as spawnSync4 } from "node:child_process";
 var TAIL_LINES = 40;
-function failure(run, command, log) {
+function runLogged(run, command, log) {
+  const ran = spawnSync4("bash", ["-c", command], { cwd: run.cwd, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+  if (ran.status === 0) return true;
+  write(run, log, `${ran.stdout}${ran.stderr}`);
+  return false;
+}
+function failureText(run, command, log) {
   const tail = read(run, log).trimEnd().split("\n").slice(-TAIL_LINES).join("\n");
-  return new Stop(`dist_build failed: ${command}
+  return `${command}
 ${tail}
-(whole output: ${log})`, "early", { failed: "dist_build" });
+(whole output: ${log})`;
+}
+
+// scripts/orchestrate/dist-build.ts
+function failure(run, command, log) {
+  return new Stop(`dist_build failed: ${failureText(run, command, log)}`, "early", { failed: "dist_build" });
 }
 function buildDist(run, number) {
   const command = run.binding.tests.verification.dist_build;
@@ -9605,9 +9617,7 @@ function buildDist(run, number) {
   const log = `${RUNS}/${mark}.log`;
   if (accepted(run, `${mark}_failed`)) throw failure(run, command, log);
   if (accepted(run, mark)) return;
-  const built = spawnSync4("bash", ["-c", command], { cwd: run.cwd, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
-  if (built.status === 0) return accept(run, mark);
-  write(run, log, `${built.stdout}${built.stderr}`);
+  if (runLogged(run, command, log)) return accept(run, mark);
   accept(run, `${mark}_failed`);
   throw failure(run, command, log);
 }
@@ -10906,7 +10916,7 @@ var COMMAND_MAX_BUFFER = 256 * 1024 * 1024;
 var USAGE2 = "usage: node .agent-factory/bin/ctx.mjs --file <path> [--lines a-b] [--tests] [--consumers] [--conventions <env>] | --diff <base> [--siblings] [--rules]";
 var UsageError = class extends Error {
 };
-var failureText = (error) => `ctx: ${error.message}
+var failureText2 = (error) => `ctx: ${error.message}
 ${error instanceof UsageError ? `${USAGE2}
 ` : ""}`;
 
@@ -11115,7 +11125,7 @@ function consumersOf(run, file) {
     return { file, text: `## file ${file}
 ${consumers}`, failed: false, files: consumers.split("\n").slice(1) };
   } catch (error) {
-    return { file, text: `${file}: ctx failed: ${failureText(error).trim()}`, failed: true, files: [] };
+    return { file, text: `${file}: ctx failed: ${failureText2(error).trim()}`, failed: true, files: [] };
   }
 }
 function withoutGenerated(run, files) {
@@ -11278,6 +11288,37 @@ function lockProtectedTests(run) {
 `).join(""));
 }
 
+// scripts/orchestrate/ready.ts
+var MARK = "ready";
+var LOG = `${RUNS}/ready.log`;
+function readyCommands(run) {
+  const planned = new Set(requiredPlan(run).entries.flatMap((entry2) => entry2.envs.map((env) => env.env)));
+  const kinds = testKinds(run.binding).filter((kind) => planned.has(kind.environment));
+  return unique(kinds.flatMap((kind) => kind.ready ?? []));
+}
+function stopNotReady(run, command) {
+  recordEnd(run, "early");
+  return halt(run, {
+    id: MARK,
+    title: "stopped: a ready command failed before any code was written",
+    notes: [`ready failed: ${failureText(run, command, LOG)}`, "Fix it, then run `next` again."],
+    last: true
+  });
+}
+function forgetEarlyEnd(run) {
+  const lines = metrics(run).split("\n");
+  const kept = lines.filter((line) => line !== endLine("early"));
+  if (kept.length < lines.length) write(run, METRICS, kept.join("\n"));
+}
+function proveReady(run) {
+  if (accepted(run, MARK) || /^implement start /m.test(metrics(run))) return;
+  const commands = readyCommands(run);
+  const failed = commands.find((command) => !runLogged(run, command, LOG));
+  if (failed !== void 0) stopNotReady(run, failed);
+  forgetEarlyEnd(run);
+  if (commands.length > 0) accept(run, MARK);
+}
+
 // scripts/orchestrate/review.ts
 function stalled(run, round) {
   const critical = (number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, "m"))?.[1] ?? 0);
@@ -11416,6 +11457,7 @@ function advance(run, state) {
 function walk(run) {
   if (!has(run, PLAN)) return stopBeforeImplementing(run);
   loadRunPlan(run);
+  proveReady(run);
   lockProtectedTests(run);
   const state = { round: 1, base: "", delivery: 1, review: true, end: null, stop: null };
   try {

@@ -13,7 +13,7 @@ import { describeVerdict } from './verdicts.ts';
 
 export type Ending = { stop: string | null; end: string; delivery: number };
 
-function recordEnd(run: Run, end: string): string | null {
+export function recordEnd(run: Run, end: string): string | null {
 	if (lastEnd(metrics(run)) === end) return null;
 	const result = runState([`end=${end}`], { cwd: run.cwd, now: run.now });
 	return result.code === 0 ? null : result.stderr.trim();
