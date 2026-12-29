@@ -7088,6 +7088,16 @@ describe('gradeRep plain', () => {
 		assert.equal(result.pass, true);
 	});
 
+	test('should fail a plain rep whose graders all pass when it changed nothing', async () => {
+		const workdir = baseWorkdir();
+		commitFiles(workdir, 'chore: eval run', { '.agent-runs/usage.json': JSON.stringify(PLAIN_USAGE) });
+		const result = await gradeRep({ caseId: 'C1', caseDir: caseDirWith(), workdir, plain: true });
+		assert.deepEqual(result.graders, { hiddenTests: true, scope: true, mutation: true });
+		assert.equal(result.state, 'complete');
+		assert.deepEqual(result.changedFiles, []);
+		assert.equal(result.pass, false);
+	});
+
 	test('should leave the unit test files of the fixture binding out of the mutation when the plain rep has no harness binding', async () => {
 		const calls = [];
 		const mutate = (target) => {
