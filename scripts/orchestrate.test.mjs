@@ -2425,6 +2425,156 @@ describe('next: what a later step reads', () => {
 	});
 });
 
+describe('next: the findings and the plan of the result file', () => {
+	const UNRESOLVED = 'Unresolved findings';
+	const FIXED = 'Fixed after the last review, not reviewed again';
+
+	const TAX = { line: 1, claim: 'the total ignores the tax of the order' };
+	const DISCOUNT = { line: 30, claim: 'any caller reads another discount', evidence: 'total.ts checks no owner' };
+	const ROUNDING = { line: 60, claim: 'the total is never rounded', evidence: 'total.ts keeps every decimal' };
+
+	const lineOf = (id, severity, { line, claim }) => `- ${id} ${severity} ${PRODUCTION}:${line} — ${claim}`;
+
+	function listed(text, title) {
+		const lines = (text.split(`\n${title}:\n`)[1] ?? '').split('\n').filter((line) => line !== '');
+		const end = lines.findIndex((line) => !line.startsWith('- '));
+		return end === -1 ? lines : lines.slice(0, end);
+	}
+
+	function reviewedFindings(findings) {
+		const { run, result } = verified('PASS');
+		submit(run, launchOf(result, 'reviewer'), reviewReport(findings));
+		submit(run, launchOf(okNext(run), 'finding-verifier'), confirmed(...findings.map((_, index) => `F${index + 1}`)));
+		okNext(run);
+		return run;
+	}
+
+	function openDoubt(run) {
+		write(run.root, '.agent-runs/entry_q1.md', '### Doubt: the tax\n');
+		appendMetrics(run, 'doubt q1');
+	}
+
+	function fixAndVerify(run, result, value) {
+		write(run.root, PRODUCTION, `export const total = ${value};\n`);
+		submit(run, launchOf(result, 'developer'), fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		return okNext(run);
+	}
+
+	function resultAfterSummary(run) {
+		write(run.root, '.agent-runs/summary_none.md', '## Summary\n**What:** order total\n');
+		okNext(run);
+		if (!existsSync(join(run.root, RESULT_FILE))) okNext(run);
+		return read(run.root, RESULT_FILE);
+	}
+
+	test('should list the fixed findings apart and the rest as unresolved when the block waits for a decision', () => {
+		const run = reviewedFindings([finding('CRITICAL', TAX), finding('WARNING', DISCOUNT), finding('WARNING', ROUNDING)]);
+		openDoubt(run);
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F2 check the owner\n- F3 round the total\nOut: F1 q1\n');
+		fixAndVerify(run, okNext(run), 2);
+
+		const text = resultAfterSummary(run);
+
+		assert.ok(metricsOf(run).includes('end needs-decision'), metricsOf(run).join('\n'));
+		assert.deepEqual(listed(text, UNRESOLVED), [lineOf('F1', 'CRITICAL', TAX)], text);
+		assert.deepEqual(listed(text, FIXED), [lineOf('F2', 'WARNING', DISCOUNT), lineOf('F3', 'WARNING', ROUNDING)], text);
+	});
+
+	test('should list the fixed findings of the last round when the block waits for a decision after a re-review', () => {
+		const { run } = changesRequested();
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+		const reReview = fixAndVerify(run, okNext(run), 2);
+		submit(run, launchOf(reReview, 'reviewer'), reviewReport([finding('CRITICAL', TAX), finding('WARNING', DISCOUNT)]));
+		submit(run, launchOf(okNext(run), 'finding-verifier'), confirmed('F2', 'F3'));
+		okNext(run);
+		openDoubt(run);
+		write(run.root, '.agent-runs/fixlist_r2.md', '- F3 check the owner\nOut: F2 q1\n');
+		fixAndVerify(run, okNext(run), 3);
+
+		const text = resultAfterSummary(run);
+
+		assert.ok(metricsOf(run).includes('end needs-decision'), metricsOf(run).join('\n'));
+		assert.deepEqual(listed(text, UNRESOLVED), [lineOf('F2', 'CRITICAL', TAX)], text);
+		assert.deepEqual(listed(text, FIXED), [lineOf('F3', 'WARNING', DISCOUNT)], text);
+	});
+
+	test('should keep every finding unresolved when the fix round ends the run early', () => {
+		const { run } = changesRequested();
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+		for (const value of [2, 3]) {
+			write(run.root, PRODUCTION, `export const total = ${value};\n`);
+			submit(run, launchOf(okNext(run), 'developer'), fixReport());
+			verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'FAIL');
+		}
+		okNext(run);
+
+		const text = resultAfterSummary(run);
+
+		assert.ok(metricsOf(run).includes('end early'), metricsOf(run).join('\n'));
+		assert.deepEqual(listed(text, UNRESOLVED), [lineOf('F1', 'CRITICAL', TAX)], text);
+		assert.deepEqual(listed(text, FIXED), [], text);
+	});
+
+	test('should keep every finding unresolved when the rounds stall with a fix list on disk', () => {
+		const { run } = changesRequested();
+		let value = 1;
+		for (const round of [1, 2]) {
+			write(run.root, `.agent-runs/fixlist_r${round}.md`, `- F${round} apply the tax\n`);
+			value += 1;
+			const reReview = fixAndVerify(run, okNext(run), value);
+			if (round === 2) write(run.root, '.agent-runs/fixlist_r3b.md', '- F3 apply the tax\n');
+			submit(run, launchOf(reReview, 'reviewer'), reviewReport([finding('CRITICAL', TAX)]));
+			submit(run, launchOf(okNext(run), 'finding-verifier'), confirmed(`F${round + 1}`));
+			okNext(run);
+		}
+
+		const text = resultAfterSummary(run);
+
+		assert.ok(metricsOf(run).includes('end stalled'), metricsOf(run).join('\n'));
+		assert.deepEqual(listed(text, UNRESOLVED), [lineOf('F3', 'CRITICAL', TAX)], text);
+		assert.deepEqual(listed(text, FIXED), [], text);
+	});
+
+	function planSectionOf(arrangePlan) {
+		const { run } = reviewed([]);
+		const path = '.agent-runs/plan_none.md';
+		write(run.root, path, arrangePlan(read(run.root, path)));
+		const text = resultAfterSummary(run);
+		return (text.split(/^## /m).find((section) => section.startsWith('Plan\n')) ?? '').slice('Plan\n'.length).trim();
+	}
+
+	const withProse = (plan) => `${plan.replace('# Plan\n\n', '# Plan\n\nProse before the block.\n\n')}\nProse after the block.\n`;
+
+	for (const [ending, encode] of [
+		['LF', (plan) => plan],
+		['CRLF', (plan) => plan.replaceAll('\n', '\r\n')],
+	]) {
+		test(`should keep the prose and drop the json block of a plan with ${ending} line endings`, () => {
+			const section = planSectionOf((plan) => encode(withProse(plan)));
+
+			assert.doesNotMatch(section, /json plan|"entries"/);
+			assert.match(section, /^Prose before the block\.\r?$/m);
+			assert.match(section, /^Prose after the block\.$/m);
+		});
+	}
+
+	test('should print one line per entry when the plan file holds only the block', () => {
+		const plan = planOf();
+		plan.entries.push({ ...plan.entries[0], id: 'EVAL-2', title: 'Order tax', summary: 'order tax' });
+
+		const section = planSectionOf(() => `# Plan\n\n\`\`\`json plan\n${JSON.stringify(plan, null, 2)}\n\`\`\`\n`);
+
+		assert.deepEqual(
+			section
+				.split('\n')
+				.filter((line) => line !== '')
+				.map((line) => line.replace(/^- /, '')),
+			['EVAL-1 — order total', 'EVAL-2 — order tax'],
+		);
+	});
+});
+
 describe('next: the final run line of the result file', () => {
 	const NO_KIND = /^Final run: skipped — no test kind declared$/m;
 	const UNAFFECTED = /^Final run: skipped — no test kind affected$/m;
