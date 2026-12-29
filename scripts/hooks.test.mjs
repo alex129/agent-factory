@@ -4464,6 +4464,53 @@ test('block-convention-writes should block a generated path when the run is the 
 	});
 });
 
+function withSeveralConventionsLines(lines, check) {
+	const [first, ...later] = lines;
+	withConventionProject(first, (project) => {
+		for (const line of later) appendFileSync(join(project.root, '.agent-runs', 'metrics_none.md'), `conventions ${line}\n`);
+		check(project);
+	});
+}
+
+test('block-convention-writes should allow a path when only the last of several conventions lines lists it', () => {
+	withSeveralConventionsLines(['apps/web/docs/conventions.md', `apps/web/docs/conventions.md,${API_CONVENTIONS}`], (project) => {
+		assertConventionWrites(project, API_CONVENTIONS, ALLOW);
+	});
+});
+
+test('block-convention-writes should block a path when the last conventions line does not list it', () => {
+	withSeveralConventionsLines([API_CONVENTIONS, SKILL_FILE], (project) => {
+		assertConventionWrites(project, API_CONVENTIONS, BLOCK);
+		assertConventionWrites(project, SKILL_FILE, ALLOW);
+		assertConventionWrites(project, 'apps/web/docs/conventions.md', BLOCK);
+	});
+});
+
+test('block-convention-writes should block a generated copy and harness/project.yaml when the last of several conventions lines lists them', () => {
+	const generated = ['.claude/skills/x/SKILL.md', 'CLAUDE.md', 'harness/project.yaml'];
+	withSeveralConventionsLines([API_CONVENTIONS, `${API_CONVENTIONS},${generated.join(',')}`], (project) => {
+		for (const path of generated) assertConventionWrites(project, path, BLOCK);
+	});
+});
+
+test('block-convention-writes should block the developer when it runs run-state conventions+=', () => {
+	withConventionProject(undefined, (project) => {
+		const command = `node .agent-factory/bin/run-state.mjs conventions+=${API_CONVENTIONS}`;
+		const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+		assert.equal(result.code, BLOCK);
+		assert.match(result.stderr, /write the run record/);
+	});
+});
+
+test('block-convention-writes should name both grants when it blocks a convention write', () => {
+	withConventionProject(undefined, (project) => {
+		const result = runConventionWrites(project, fileToolPayload('Write', API_CONVENTIONS));
+		assert.equal(result.code, BLOCK);
+		assert.match(result.stderr, /`Convention changes:`/);
+		assert.match(result.stderr, /pull request/);
+	});
+});
+
 const LINT_CONFIG = 'biome.json';
 
 function withLintConfigProject({ issue, conventionsLine }, check) {

@@ -570,6 +570,68 @@ describe('end', () => {
 	});
 });
 
+describe('conventions+=', () => {
+	const conventionLines = (root) => linesOf(root).filter((line) => line.startsWith('conventions'));
+
+	test('should append one line with only the new paths when there is no earlier conventions line', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'conventions+=docs/a.md,.agents/skills/x/');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(linesOf(root), ['issue FRE-58', 'conventions docs/a.md,.agents/skills/x/']);
+	});
+
+	test('should append the last earlier paths plus the new ones and keep the earlier lines when there are conventions lines', () => {
+		const earlier = ['issue FRE-58', 'conventions docs/old.md', 'conventions docs/a.md,docs/b.md'];
+		const root = project(earlier);
+
+		const result = run(root, 'conventions+=docs/c.md');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(linesOf(root), [...earlier, 'conventions docs/a.md,docs/b.md,docs/c.md']);
+	});
+
+	test('should write each path once when a path repeats within the value or against the earlier line', () => {
+		const root = project(['conventions docs/a.md']);
+
+		const result = run(root, 'conventions+=docs/b.md,docs/a.md,docs/b.md');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(conventionLines(root), ['conventions docs/a.md', 'conventions docs/a.md,docs/b.md']);
+	});
+
+	for (const [name, value, reason] of [
+		['the value is empty', '', /needs? .*path|empty/i],
+		['the list starts with an empty path', ',docs/a.md', /needs? .*path|empty/i],
+		['the list holds an empty path', 'docs/a.md,,docs/b.md', /needs? .*path|empty/i],
+		['the list ends with an empty path', 'docs/a.md,', /needs? .*path|empty/i],
+		['the value has whitespace', 'docs/a.md, docs/b.md', /whitespace/i],
+		['the value has a line break', 'docs/a.md\nend approved', /whitespace/i],
+	]) {
+		test(`should refuse and write nothing when ${name}`, () => {
+			const root = project(['conventions docs/old.md']);
+
+			const result = run(root, `conventions+=${value}`);
+
+			assert.equal(result.code, 1);
+			assert.doesNotMatch(result.stderr, /unknown op/);
+			assert.match(result.stderr, reason);
+			assert.deepEqual(linesOf(root), ['conventions docs/old.md']);
+		});
+	}
+
+	test('should refuse conventions= as an unknown op when it has no plus', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'conventions=docs/a.md');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /unknown op/);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+});
+
 describe('refusals', () => {
 	test('should exit 1 with a one-line reason and write nothing when the op is unknown', () => {
 		const root = project(['issue FRE-58']);
