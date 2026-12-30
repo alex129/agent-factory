@@ -70,7 +70,13 @@ function panelFindings(workdir: string): Findings {
 	const { text, findings } = readRoundResult(workdir, PANEL_ROUND);
 	if (!/^### Verdict: /m.test(text)) fail(`${displayPath(resultName(PANEL_ROUND))}: no \`### Verdict:\` line`);
 	return {
-		findings: findings.map(({ file, line, severity, claim, repro }) => ({ file, line, severity, claim, repro })),
+		findings: findings.map(({ file, line, severity, claim, repro }) => ({
+			file,
+			line,
+			severity,
+			claim: oneLine(claim),
+			repro: repro === null ? null : oneLine(repro),
+		})),
 		rejected: rejectedIn(workdir, text),
 	};
 }

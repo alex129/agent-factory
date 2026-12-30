@@ -11,7 +11,6 @@ import { gradeMutation, runMutation } from './mutation.ts';
 import { readArchivedMetricsText, readRunMetricsText, readRunRecords, readUsage, runFileNames } from './records.ts';
 import { FIXTURE_DIR } from './paths.ts';
 import { evalBase } from './repo.ts';
-import { gradeReview } from './review.ts';
 import { kindOf, trapsOf } from './spec.ts';
 import type { Binding, CaseSpec, HiddenTestCounts, Mutate, MutationResult, ProcessResult, RepResult } from './types.ts';
 
@@ -79,7 +78,6 @@ type Graded = RepResult & { metricsSection?: string | undefined; initial?: strin
 
 export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation, plain = false }: Repetition): Graded {
 	const spec: CaseSpec = readJsonFile(join(caseDir, 'case.json'));
-	if (kindOf(spec, caseId) === 'review') return gradeReview({ caseId, workdir, spec, plain });
 	const { base: initial, head: final } = evalBase(workdir);
 	const records = readRunRecords(workdir);
 	const { changedFiles, diff } = changeOf({ workdir, initial, final });

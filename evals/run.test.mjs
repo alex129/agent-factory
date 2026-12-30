@@ -19,6 +19,7 @@ import { formatDuration, formatTokens } from './run/format.ts';
 import { gradeProcess as gradeProcessRaw } from './run/grade-process.ts';
 import { gradeRep as gradeRepRaw } from './run/grade-rep.ts';
 import { gradeRun as gradeRunRaw } from './run/grade-run.ts';
+import { gradeReview as gradeReviewRep } from './run/review.ts';
 import { gradeScope, gradeTraps, processChecksFromRecords } from './run/graders.ts';
 import { setupHarness } from './run/harness.ts';
 import { gradeHiddenTests as gradeHiddenTestsRaw } from './run/hidden-tests.ts';
@@ -7181,6 +7182,8 @@ function reviewCaseFiles() {
 		'seed/apps/api/src/application/seeded.ts': 'export const seeded = 1;\n',
 		'change/apps/api/src/application/placeOrder.ts': 'export const placed = 1;\n',
 		'proof.test.ts': 'SECRETWORD\n',
+		'old_spec_pr-1.md': 'not context\n',
+		'spec_pr-1.md.bak': 'not context\n',
 		...Object.fromEntries(CONTEXT_FILES.map((name) => [name, `neutral ${name}\n`])),
 	};
 }
@@ -7235,14 +7238,64 @@ describe('checksOf review', () => {
 	}
 });
 
-describe('gradeRep review', () => {
+describe('gradeReview', () => {
 	const gradeFiles = async (files, { spec = BUG_SPEC, plain = false } = {}) => {
-		const caseDir = createCaseDir(PASS_COMMAND);
-		write(caseDir, 'case.json', JSON.stringify(spec));
 		const workdir = baseWorkdir();
 		commitFiles(workdir, 'chore: eval run', { '.agent-runs/usage.json': JSON.stringify(PLAIN_USAGE), ...files });
-		return gradeRep({ caseId: 'C1', caseDir, workdir, plain });
+		return gradeReviewRep({ caseId: 'C1', spec, workdir, plain });
 	};
+
+	for (const [field, finding] of [
+		['claim', panelFinding('F1', 'WARNING', 'The order is already\nrefunded')],
+		['repro', { ...panelFinding('F1', 'WARNING', 'Bad input'), repro: 'the order is already\r\n  refunded' }],
+	]) {
+		test(`should catch the bug when a line break splits the words in the ${field} of a panel finding`, async () => {
+			const spec = { kind: 'review', bug: { ...BUG, words: 'already.*refunded' } };
+			const result = await gradeFiles(panelFiles({ findings: [finding] }), { spec });
+			assert.deepEqual(result.graders, { caught: true, caughtCritical: false });
+		});
+	}
+
+	test('should keep a null repro when a panel finding has none', async () => {
+		const result = await gradeFiles(panelFiles({ findings: [panelFinding('F1', 'WARNING', 'x')] }));
+		assert.equal(result.findings[0].repro, null);
+	});
+
+	test('should read the severity of a refuted finding when its id has two digits', async () => {
+		const kept = Array.from({ length: 11 }, (_, index) => panelFinding(`F${index + 1}`, 'WARNING', `claim${index}`));
+		const result = await gradeFiles(panelFiles({ findings: kept, rejected: [panelFinding('F12', 'CRITICAL', 'other')] }));
+		assert.deepEqual(
+			result.rejected.map(({ severity, claim }) => ({ severity, claim })),
+			[{ severity: 'CRITICAL', claim: 'other' }],
+		);
+	});
+
+	test('should keep the whole claim of a refuted finding when it holds a dash', async () => {
+		const result = await gradeFiles(panelFiles({ rejected: [panelFinding('F1', 'CRITICAL', 'refunded — twice — here')] }));
+		assert.deepEqual(
+			result.rejected.map(({ claim }) => claim),
+			['refunded — twice — here'],
+		);
+	});
+
+	test('should list both findings when the verifier refuted two', async () => {
+		const rejected = [panelFinding('F1', 'CRITICAL', 'first'), panelFinding('F2', 'WARNING', 'second', { file: OTHER_FILE, line: 9 })];
+		const result = await gradeFiles(panelFiles({ rejected }));
+		assert.deepEqual(
+			result.rejected.map(({ file, line, claim }) => ({ file, line, claim })),
+			[
+				{ file: BUG_FILE, line: 3, claim: 'first' },
+				{ file: OTHER_FILE, line: 9, claim: 'second' },
+			],
+		);
+	});
+
+	test('should not read a finding from a line of the rejected section that only holds one further in', async () => {
+		const text = '### Rejected\nsee - F1 — a.ts:3 — x — reason: y\n\n### Verdict: APPROVED\n\n```json findings\n[]\n```\n';
+		const result = await gradeFiles({ '.agent-runs/review_pr-1_r1.md': text });
+		assert.equal(result.state, 'complete');
+		assert.deepEqual(result.rejected, []);
+	});
 
 	test('should read the findings block of the round result and pass the bug rep when it names the bug', async () => {
 		const result = await gradeFiles(panelFiles({ findings: [panelFinding('F1', 'WARNING', 'already refunded')] }));
@@ -7365,6 +7418,13 @@ describe('prepareRun review', () => {
 		assert.ok(files.includes('CLAUDE.md'));
 		assert.equal(remoteFile(bare, root, '.agent-runs/spec_pr-1.md'), 'neutral spec_pr-1.md\n');
 	});
+
+	for (const file of ['old_spec_pr-1.md', 'spec_pr-1.md.bak']) {
+		test(`should not copy the case file ${file} into .agent-runs`, async () => {
+			const { bare, root } = await prepareSide(false);
+			assert.equal(remoteFiles(bare, root).includes(`.agent-runs/${file}`), false);
+		});
+	}
 
 	test('should put none of the harness files nor .agent-runs in either commit of the plain side', async () => {
 		const { bare, branch, root } = await prepareSide(true);

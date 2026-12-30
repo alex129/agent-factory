@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,9 +6,10 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatDollars } from '../scripts/run-metrics/format.ts';
 import { aggregateCase } from './run/aggregate.ts';
-import { gradeRep } from './run/grade-rep.ts';
 import { readPrices } from './run/prices.ts';
+import { gradeReview } from './run/review.ts';
 import { buildSummary } from './run/summary.ts';
+import { formatTerminalSummary } from './run/terminal.ts';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
 const CASES_DIR = join(EVAL_DIR, 'cases');
@@ -30,16 +30,10 @@ function tempDir(prefix) {
 	return root;
 }
 
-const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=eval', '-c', 'user.email=eval@example.com', ...args], { cwd });
-
 function gradePlain(findings, spec) {
-	const caseDir = tempDir('review-case-');
-	write(caseDir, 'case.json', JSON.stringify(spec));
 	const workdir = tempDir('review-rep-');
-	git(workdir, 'init', '-q');
-	git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
 	write(workdir, '.agent-runs/review.json', findings);
-	return gradeRep({ caseId: 'C1', caseDir, workdir, plain: true });
+	return gradeReview({ caseId: 'C1', spec, workdir, plain: true });
 }
 
 const BUG = { files: ['a.ts', 'b.ts'], words: 'broken' };
@@ -111,9 +105,26 @@ describe('review section of the summary', () => {
 	});
 });
 
+describe('review check lines of the terminal summary', () => {
+	const caught = rep({ findings: [finding({ severity: 'CRITICAL' })] });
+	const missed = rep({ rep: 2 });
+
+	for (const [spec, results, line] of [
+		[bugSpec, [caught, missed], '    ✘ bug detectado 1/2'],
+		[bugSpec, [caught, missed], '    ✘ bug detectado como CRITICAL 1/2'],
+		[{ kind: 'review' }, [missed, missed], '    ✔ sin CRITICAL en un cambio limpio 2/2'],
+	]) {
+		test(`should print the line «${line.trim()}» for the check of a review case`, () => {
+			const cases = { C1: aggregateCase(results, { spec }) };
+			const text = formatTerminalSummary({ commit: 'abc', model: 'm', reps: 2, kinds: { review: { cases } } });
+			assert.ok(text.split('\n').includes(line), text);
+		});
+	}
+});
+
 describe('review cases', () => {
 	const specOf = (id) => JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8'));
-	const cases = readdirSync(CASES_DIR).filter((id) => specOf(id).kind === 'review');
+	const cases = Array.from({ length: 12 }, (_, index) => `C${index + 21}`);
 	const environmentOf = (file) =>
 		({ 'apps/api': 'backend', 'apps/web': 'web', 'apps/storefront': 'storefront', packages: 'shared' })[
 			file.startsWith('packages/') ? 'packages' : file.split('/').slice(0, 2).join('/')
@@ -124,7 +135,10 @@ describe('review cases', () => {
 			.map((entry) => join(entry.parentPath, entry.name).slice(join(CASES_DIR, id, 'change').length + 1));
 
 	test('should have 8 cases with a bug and 4 clean ones', () => {
-		assert.equal(cases.length, 12);
+		assert.deepEqual(
+			cases.filter((id) => specOf(id).kind !== 'review'),
+			[],
+		);
 		assert.equal(cases.filter((id) => specOf(id).bug !== undefined).length, 8);
 	});
 
