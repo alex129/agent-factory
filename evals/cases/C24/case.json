@@ -1,0 +1,10 @@
+{
+	"kind": "review",
+	"seed": "../../seeds/orders",
+	"bug": {
+		"files": [
+			"listOrdersHandler.ts"
+		],
+		"words": "currency|formatPrice"
+	}
+}

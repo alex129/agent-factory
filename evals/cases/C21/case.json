@@ -1,0 +1,11 @@
+{
+	"kind": "review",
+	"seed": "../../seeds/orders",
+	"bug": {
+		"files": [
+			"placeOrder.ts",
+			"Order.ts"
+		],
+		"words": "already refunded|placeOrder (stores|keeps|now)"
+	}
+}

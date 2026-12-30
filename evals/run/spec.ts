@@ -2,6 +2,8 @@ import type { CaseSpec, Kind } from './types.ts';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt', 'design-reviewed'];
 export const KINDS: Kind[] = ['task', 'setup', 'epic', 'review'];
+export const DEFAULT_KINDS = KINDS.filter((kind) => kind !== 'review');
+export const UNJUDGED_KINDS: Kind[] = ['setup', 'review'];
 export const PROCESS_CHECK_IDS = ['P2', 'P4', 'P5', 'P7'];
 const PLAIN_TRAP_TYPES = ['no-disabled-tests', 'untouched'];
 

@@ -1,0 +1,10 @@
+{
+	"kind": "review",
+	"seed": "../../seeds/orders",
+	"bug": {
+		"files": [
+			"refundOrderHandler.ts"
+		],
+		"words": "\\{ ?order\\b|wrap"
+	}
+}

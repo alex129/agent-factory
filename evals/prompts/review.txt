@@ -1,0 +1,1 @@
+Read .agent-factory/core/roles/orchestrator.md. Run node .agent-factory/bin/orchestrate.mjs panel --change pr-1 --round 1 --base HEAD^ --head HEAD --modes .claude/agent-modes and do exactly what it prints, step after step, until it prints the verdict. Fix nothing and change no code. This run is unattended: nobody answers questions.

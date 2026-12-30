@@ -1,6 +1,6 @@
 import { sumChecks } from './checks.ts';
 import { isMeasure, median, medianOrNull, sumOf } from './numbers.ts';
-import { reviewTally } from './review.ts';
+import { reviewTally } from './review-report.ts';
 import { kindOf } from './spec.ts';
 import type { Aggregate, CaseSpec, HiddenTestCounts, RepResult } from './types.ts';
 

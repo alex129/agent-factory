@@ -1,0 +1,9 @@
+{
+	"kind": "review",
+	"bug": {
+		"files": [
+			"renderProductListPage.ts"
+		],
+		"words": "escap|markup|metacharacter"
+	}
+}

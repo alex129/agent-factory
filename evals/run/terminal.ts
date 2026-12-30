@@ -3,6 +3,7 @@ import { failureSuffix } from './case-table.ts';
 import { INFORMATIONAL, NO_DATA_JUDGE_CHANGED, STALE_CALIBRATION } from './code-pillar.ts';
 import { PILLARS } from './expectation.ts';
 import { formatDuration, formatTokens, pillarText } from './format.ts';
+import { reviewFigures } from './review-report.ts';
 import { NO_DATA, SAME, TOO_FEW_REPS } from './statistics.ts';
 import { kindsInOrder } from './summary.ts';
 import type { Aggregate, Kind, Pillar, PillarName, Pillars } from './types.ts';
@@ -24,6 +25,11 @@ const PROCESS_LABELS: Record<string, string> = {
 	P4: 'ronda de revisión',
 	P5: 'tests de red fallan en red y pasan al final',
 	P7: 'verificación final en PASS',
+};
+const REVIEW_LABELS: Record<string, string> = {
+	caught: 'bug detectado',
+	caughtCritical: 'bug detectado como CRITICAL',
+	noCritical: 'sin CRITICAL en un cambio limpio',
 };
 const COUNTER_LABELS = {
 	fixRounds: 'rondas de fix',
@@ -71,14 +77,24 @@ function terminalPillarLine(name: PillarName, pillar: Pillar) {
 	return `${TERMINAL_PILLAR_LABELS[name]}: ${text.replace(english, spanish)}`;
 }
 
+function measures(id: string, data: Aggregate) {
+	return [id, data.pass ? 'PASS' : `FAIL${failureSuffix(data)}`, formatTokens(data.tokens), formatDuration(data.timeMs)];
+}
+
 function headline(id: string, data: Aggregate) {
-	return [
-		id,
-		data.pass ? 'PASS' : `FAIL${failureSuffix(data)}`,
-		formatTokens(data.tokens),
-		formatDuration(data.timeMs),
-		`${String(data.reviewRounds ?? '-').replace('.', ',')} ${data.reviewRounds === 1 ? 'ronda' : 'rondas'} de revisión`,
-	].join('  ');
+	const rounds = `${String(data.reviewRounds ?? '-').replace('.', ',')} ${data.reviewRounds === 1 ? 'ronda' : 'rondas'} de revisión`;
+	return [...measures(id, data), rounds].join('  ');
+}
+
+function statesLines({ states }: Aggregate) {
+	return states === undefined ? [] : [`    repeticiones: ${states.join(', ')}`];
+}
+
+function reviewCaseLines(id: string, data: Aggregate) {
+	const checks = Object.entries(data.checks ?? {}).map(
+		([name, { passed, total }]) => `    ${passed === total ? '✔' : '✘'} ${REVIEW_LABELS[name] ?? name} ${passed}/${total}`,
+	);
+	return [measures(id, data).join('  '), ...statesLines(data), ...checks];
 }
 
 function graderLine(name: string, pass: boolean, processFailures: string[]) {
@@ -88,8 +104,7 @@ function graderLine(name: string, pass: boolean, processFailures: string[]) {
 }
 
 function caseLines(id: string, data: Aggregate) {
-	const lines = [headline(id, data)];
-	if (data.states !== undefined) lines.push(`    repeticiones: ${data.states.join(', ')}`);
+	const lines = [headline(id, data), ...statesLines(data)];
 	for (const [name, pass] of Object.entries(data.graders)) lines.push(graderLine(name, pass, data.processFailures ?? []));
 	const { counters } = data;
 	if (counters !== undefined) {
@@ -99,8 +114,25 @@ function caseLines(id: string, data: Aggregate) {
 	return lines;
 }
 
+const spanishDollars = (value: number | null) => (value === null ? '-' : `${value.toFixed(2).replace('.', ',')} $`);
+
+function reviewLines(cases: Record<string, Aggregate>) {
+	const figures = reviewFigures(cases);
+	const { caught, caughtCritical } = figures;
+	return [
+		`Bugs detectados: ${caught.passed}/${caught.total} con cualquier severidad, ${caughtCritical.passed}/${caughtCritical.total} como CRITICAL`,
+		`Cambios limpios con un CRITICAL: ${figures.cleanWithCritical}/${figures.cleanReviews} (${figures.cleanCriticals} CRITICAL)`,
+		`WARNINGs: ${figures.warnings}`,
+		`Repeticiones fallidas: ${figures.failed}`,
+		`Coste: ${spanishDollars(figures.costTotal)} total, ${spanishDollars(figures.costPerReview)} por revisión`,
+		'',
+	];
+}
+
 function kindLines(kind: Kind, { baseline, cases, pillars }: TerminalKind) {
-	const lines = [`## ${kind}`, '', ...Object.entries(cases).flatMap(([id, data]) => caseLines(id, data)), ''];
+	const linesOf = kind === 'review' ? reviewCaseLines : caseLines;
+	const lines = [`## ${kind}`, '', ...Object.entries(cases).flatMap(([id, data]) => linesOf(id, data)), ''];
+	if (kind === 'review') lines.push(...reviewLines(cases));
 	if (baseline === undefined) lines.push(NO_BASELINE_LINE, '');
 	else if (pillars !== undefined) lines.push(...PILLARS.map((name) => terminalPillarLine(name, pillars[name])), '');
 	return lines;

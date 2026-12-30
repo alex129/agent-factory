@@ -15,7 +15,7 @@ on:
         default: '3'
         type: string
       kinds:
-        description: Comma-separated case kinds (empty = every kind, or task with plain)
+        description: Comma-separated case kinds (empty = every kind but review, or task with plain)
         required: false
         default: ''
         type: string
@@ -25,7 +25,7 @@ on:
         default: ''
         type: string
       plain:
-        description: Run the task cases with plain Claude Code, with none of the harness files
+        description: Run the task or review cases with plain Claude Code, with none of the harness files
         required: false
         default: false
         type: boolean
@@ -219,6 +219,7 @@ jobs:
           repository: alex129/harness-evals
           ref: run/${{ needs.prepare.outputs.run }}/${{ matrix.case }}/rep-${{ matrix.rep }}
           token: ${{ steps.app.outputs.token }}
+          fetch-depth: ${{ matrix.kind == 'review' && 2 || 1 }}
 
       - uses: pnpm/action-setup@v4
         continue-on-error: true
@@ -263,14 +264,14 @@ jobs:
         run: |
           n="${CASE#C}"
           args=(-p "${PROMPT//\{n\}/$n}" --model "$MODEL" --permission-mode bypassPermissions)
-          if [ "$KIND" = setup ] || [ "$PLAIN" = true ]; then
+          if [ "$KIND" = setup ] || [ "$KIND" = review ] || [ "$PLAIN" = true ]; then
             claude "${args[@]}" --output-format json | tee "$RUNNER_TEMP/usage.json"
           else
             claude "${args[@]}"
           fi
 
-      - name: Push setup usage
-        if: always() && matrix.kind == 'setup'
+      - name: Push session usage
+        if: always() && (matrix.kind == 'setup' || (matrix.kind == 'review' && !inputs.plain))
         continue-on-error: true
         env:
           BRANCH: run/${{ needs.prepare.outputs.run }}/${{ matrix.case }}/rep-${{ matrix.rep }}
@@ -278,7 +279,7 @@ jobs:
           [ -f .agent-runs/result.txt ] || exit 0
           cp "$RUNNER_TEMP/usage.json" .agent-runs/usage.json
           git add .agent-runs/usage.json
-          git commit --no-verify -m "chore: setup usage" -- .agent-runs/usage.json
+          git commit --no-verify -m "chore: session usage" -- .agent-runs/usage.json
           git push origin "HEAD:refs/heads/$BRANCH"
 
       - name: Push plain run
@@ -296,7 +297,7 @@ jobs:
   judge:
     name: Judge ${{ matrix.case }} ${{ matrix.rep }}
     needs: [prepare, rep]
-    if: always() && needs.prepare.outputs.run != '' && !inputs.plain
+    if: always() && needs.prepare.outputs.run != '' && !inputs.plain && (contains(needs.prepare.outputs.matrix, '"kind":"task"') || contains(needs.prepare.outputs.matrix, '"kind":"setup"') || contains(needs.prepare.outputs.matrix, '"kind":"epic"'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

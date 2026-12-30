@@ -51,6 +51,29 @@ function seedWorkdir(workdir: string, { caseId, kind }: Branch, { spec, setup, p
 	if (kind === 'setup') setup(workdir, spec);
 }
 
+const REVIEW_CONTEXT = /^(digest_pr-1_.+|spec_pr-1|context_pr-1)\.md$/;
+
+function commitAll(workdir: string, messages: string[]) {
+	git(workdir, ['add', '-A']);
+	if (existsSync(join(workdir, '.agent-factory/previous'))) git(workdir, ['add', '-f', '.agent-factory/previous']);
+	git(workdir, ['commit', '-q', '--allow-empty', ...messages.flatMap((message) => ['-m', message])]);
+}
+
+function copyReviewContext(caseDir: string, workdir: string) {
+	const runs = join(workdir, '.agent-runs');
+	mkdirSync(runs, { recursive: true });
+	for (const name of readdirSync(caseDir).filter((file) => REVIEW_CONTEXT.test(file))) cpSync(join(caseDir, name), join(runs, name));
+}
+
+function commitBeforeChange(workdir: string, caseId: string, plain: boolean) {
+	const caseDir = join(CASES_DIR, caseId);
+	if (plain) rmSync(join(workdir, '.agent-runs'), { recursive: true, force: true });
+	else copyReviewContext(caseDir, workdir);
+	git(workdir, ['checkout', '-q', '--orphan', 'review']);
+	commitAll(workdir, ['code before the change']);
+	cpSync(join(caseDir, 'change'), workdir, { recursive: true });
+}
+
 export function createRepBranch(entry: Branch, seed: Seed) {
 	const { caseId, branch } = entry;
 	const workdir = tempDirectory(`harness-eval-${caseId}-`);
@@ -60,10 +83,9 @@ export function createRepBranch(entry: Branch, seed: Seed) {
 		git(workdir, ['fetch', '-q', seed.mainDir, BASE_BRANCH]);
 		git(workdir, ['reset', '-q', '--hard', 'FETCH_HEAD']);
 		seedWorkdir(workdir, entry, seed);
-		if (seed.plain) git(workdir, ['checkout', '-q', '--orphan', 'plain']);
-		git(workdir, ['add', '-A']);
-		if (existsSync(join(workdir, '.agent-factory/previous'))) git(workdir, ['add', '-f', '.agent-factory/previous']);
-		git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);
+		if (entry.kind === 'review') commitBeforeChange(workdir, caseId, seed.plain);
+		else if (seed.plain) git(workdir, ['checkout', '-q', '--orphan', 'plain']);
+		commitAll(workdir, [`eval base ${caseId}`, `Eval-Branch: ${branch}`]);
 		git(workdir, ['push', '-q', seed.mainDir, `HEAD:refs/heads/${branch}`]);
 	} finally {
 		rmSync(workdir, { recursive: true, force: true });

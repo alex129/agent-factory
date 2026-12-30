@@ -2,6 +2,7 @@ import { caseTableLines } from './case-table.ts';
 import { PILLARS } from './expectation.ts';
 import { expectationLine, pillarText } from './format.ts';
 import { metricsSections } from './metrics-sections.ts';
+import { reviewSummaryLines } from './review-report.ts';
 import { KINDS } from './spec.ts';
 import type { Aggregate, Comparison, Expectation, Kind, MetricsBlock, PillarName, Pillars, Prices } from './types.ts';
 
@@ -40,6 +41,7 @@ function kindLines(kind: Kind, { baseline, cases, comparison }: KindSummary) {
 	else lines.push('No baseline: no comparison', '');
 	if (comparison !== undefined) lines.push(...pillarLines(comparison.pillars), '');
 	lines.push(...caseTableLines(cases, comparison), '');
+	if (kind === 'review') lines.push(...reviewSummaryLines(cases));
 	return lines;
 }
 

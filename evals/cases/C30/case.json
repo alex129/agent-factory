@@ -1,0 +1,12 @@
+{
+	"kind": "review",
+	"seed": "../../seeds/orders",
+	"bug": {
+		"files": [
+			"getOrderHandler.ts",
+			"listOrdersHandler.ts",
+			"cancelOrderHandler.ts"
+		],
+		"words": "third parameter|second parameter|as the second"
+	}
+}
