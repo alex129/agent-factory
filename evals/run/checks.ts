@@ -14,7 +14,7 @@ export function checksOf(result: RepResult, spec: Partial<CaseSpec>) {
 	const failedAll = result.timedOut === true || result.state === 'timeout' || result.state === 'error' || result.error !== undefined;
 	const passed = (id: string) =>
 		PROCESS_CHECK_IDS.includes(id) ? result.process?.checks?.find((check) => check.id === id)?.pass !== false : result.graders?.[id] === true;
-	const ids = checkIdsOf(spec).filter((id) => id !== 'mutation' || 'mutation' in result);
+	const ids = checkIdsOf(spec, result.plain).filter((id) => id !== 'mutation' || 'mutation' in result);
 	return Object.fromEntries(ids.map((id) => [id, !failedAll && passed(id)]));
 }
 

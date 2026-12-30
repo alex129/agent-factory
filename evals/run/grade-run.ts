@@ -72,7 +72,7 @@ function kindsOfRun(caseIds: string[]) {
 
 function gradeBranches(runDir: string, plan: Plan, { repo, install, mutate, judgeDir }: Options) {
 	for (const entry of plan.branches) {
-		const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install, mutate });
+		const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install, mutate, plain: plan.plain === true });
 		if (judgeDir !== undefined) Object.assign(result, judgeOfRep(judgeDir, entry, result));
 		const repDir = join(runDir, entry.caseId, `rep-${entry.rep}`);
 		storeRep(repDir, { rep: entry.rep, model: plan.model, result, gitLog, metricsSection });

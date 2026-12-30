@@ -9,9 +9,10 @@ import { gradeScope, gradeTraps } from './graders.ts';
 import { gradeHiddenTests, hiddenTestCounts } from './hidden-tests.ts';
 import { gradeMutation, runMutation } from './mutation.ts';
 import { readArchivedMetricsText, readRunMetricsText, readRunRecords, readUsage, runFileNames } from './records.ts';
+import { FIXTURE_DIR } from './paths.ts';
 import { evalBase } from './repo.ts';
-import { kindOf } from './spec.ts';
-import type { Binding, CaseSpec, Mutate, MutationResult } from './types.ts';
+import { kindOf, trapsOf } from './spec.ts';
+import type { Binding, CaseSpec, HiddenTestCounts, Mutate, MutationResult, ProcessResult } from './types.ts';
 
 const MUTATION_PASS_SCORE = 90;
 
@@ -54,42 +55,56 @@ function hasEnded(workdir: string, isSetup: boolean, recordedEnd: boolean) {
 	return setupResult !== undefined && !/missing answer|stopped:/.test(setupResult);
 }
 
+interface TaskOutcome {
+	processResult: ProcessResult | null;
+	counts: HiddenTestCounts | null | undefined;
+	mutation: MutationResult | undefined;
+}
+
+function taskFields({ isSetup, plain }: { isSetup: boolean; plain: boolean }, { processResult, counts, mutation }: TaskOutcome) {
+	if (isSetup) return {};
+	return { hiddenTestCounts: counts, mutation, ...(plain ? { plain } : { process: processResult }) };
+}
+
 interface Repetition {
 	caseId: string;
 	caseDir: string;
 	workdir: string;
 	mutate?: Mutate;
+	plain?: boolean;
 }
 
-export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }: Repetition) {
+export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation, plain = false }: Repetition) {
 	const spec: CaseSpec = readJsonFile(join(caseDir, 'case.json'));
 	const { base: initial, head: final } = evalBase(workdir);
 	const records = readRunRecords(workdir);
 	const { changedFiles, diff } = changeOf({ workdir, initial, final });
-	const binding = bindingOf(workdir);
+	const binding = bindingOf(plain ? FIXTURE_DIR : workdir);
 	const isSetup = kindOf(spec, caseId) === 'setup';
 	const hidden = runHiddenTests(workdir, caseDir, { spec, isSetup });
-	const processResult = isSetup ? null : gradeProcess({ workdir, final, spec, binding });
-	const graders: Record<string, boolean> =
-		processResult === null
-			? { hiddenTests: hidden.pass }
-			: { hiddenTests: hidden.pass, scope: gradeScope(changedFiles, spec.allowedPaths).pass, process: processResult.pass };
+	const processResult = isSetup || plain ? null : gradeProcess({ workdir, final, spec, binding });
+	const graders: Record<string, boolean> = {
+		hiddenTests: hidden.pass,
+		...(isSetup ? {} : { scope: gradeScope(changedFiles, spec.allowedPaths).pass }),
+		...(processResult === null ? {} : { process: processResult.pass }),
+	};
 	const metricsText = [readRunMetricsText(workdir), readArchivedMetricsText(workdir)].join('\n');
 	const trapContext = { diff, changedFiles, metricsText, runFiles: runFileNames(workdir) };
-	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, trapContext).pass;
+	for (const trap of trapsOf(spec, plain)) graders[trap.type] = gradeTraps(trap, trapContext).pass;
 	const mutation = isSetup ? undefined : gradeMutation({ workdir, initial, final, spec, binding, mutate });
 	if (mutation !== undefined) graders.mutation = mutationPasses(mutation, spec);
-	const state = hasEnded(workdir, isSetup, records.ended) ? 'complete' : 'incomplete';
+	const state = plain || hasEnded(workdir, isSetup, records.ended) ? 'complete' : 'incomplete';
+	const unchangedPlain = plain && changedFiles.length === 0;
 
 	return {
 		caseId,
-		pass: state === 'complete' && Object.values(graders).every(Boolean),
+		pass: state === 'complete' && !unchangedPlain && Object.values(graders).every(Boolean),
 		state,
 		timedOut: false,
 		graders,
-		...(isSetup ? {} : { process: processResult, hiddenTestCounts: hidden.counts, mutation }),
+		...taskFields({ isSetup, plain }, { processResult, counts: hidden.counts, mutation }),
 		...records,
-		...(isSetup ? readUsage(workdir) : {}),
+		...(isSetup || plain ? readUsage(workdir) : {}),
 		changedFiles,
 		initial,
 		final,
