@@ -5,6 +5,6 @@
 			"LowStockQuery.ts",
 			"lowStockHandler.ts"
 		],
-		"words": "blank|empty|whitespace"
+		"words": "blank|empty|whitespace|threshold='\\s*'"
 	}
 }
