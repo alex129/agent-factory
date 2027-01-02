@@ -6,6 +6,32 @@ export interface Trap {
 	paths?: string[];
 }
 
+export interface BugMatch {
+	files: string[];
+	words: string;
+}
+
+export interface ReviewFinding {
+	file: string;
+	line: number | null;
+	severity: string;
+	claim: string;
+	repro?: string | null;
+}
+
+export interface ReviewTally {
+	bug: boolean;
+	reviews: number;
+	failed: number;
+	withCritical: number;
+	criticals: number;
+	warnings: number;
+	costs: number[];
+	unmatched: string[];
+	cleanCriticals: string[];
+	refuted: string[];
+}
+
 export interface CaseSpec {
 	kind?: Kind;
 	traps: Trap[];
@@ -16,6 +42,7 @@ export interface CaseSpec {
 	seed?: string;
 	init?: boolean;
 	mutationPassScore?: number;
+	bug?: BugMatch;
 }
 
 export interface Check {
@@ -78,6 +105,9 @@ export interface JudgeReference {
 
 export interface RepResult {
 	caseId?: string;
+	rep?: number;
+	findings?: ReviewFinding[];
+	rejected?: ReviewFinding[];
 	model?: string;
 	pass?: boolean;
 	state?: string;
@@ -99,6 +129,7 @@ export interface RepResult {
 
 export interface Aggregate {
 	pass?: boolean;
+	review?: ReviewTally | undefined;
 	passing?: number;
 	checks?: Checks | undefined;
 	hiddenTestCounts?: HiddenTestCounts | null;

@@ -8,12 +8,13 @@ import { CASES_DIR, DEFAULT_REPO, PROMPTS_DIR } from './paths.ts';
 import { planOutput, planRun } from './plan.ts';
 import { commitHarnessOnMain, createRepBranch } from './publish.ts';
 import { checkoutMain, resolveCommit } from './repo.ts';
-import { KINDS, kindOf, parseKinds } from './spec.ts';
+import { DEFAULT_KINDS, KINDS, kindOf, parseKinds } from './spec.ts';
 import type { CaseSpec, Kind, Plan } from './types.ts';
 import { prepareWorkdir } from './workdir.ts';
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const DEFAULT_REPS = 3;
+const PLAIN_PROMPTS: Record<Kind, string> = { task: 'plain', review: 'review-plain' };
 
 export interface PrepareRequest {
 	argv?: string[];
@@ -32,7 +33,7 @@ export interface PrepareRequest {
 function runOptions({ argv, ...direct }: PrepareRequest) {
 	const parsed = optionsFromArgv(argv, ['commit', 'cases', 'reps', 'model', 'repo', 'kinds'], ['plain']);
 	const plain = direct.plain ?? parsed.plain !== undefined;
-	const everyKind: Kind[] = plain ? ['task'] : KINDS;
+	const everyKind: Kind[] = plain ? ['task'] : DEFAULT_KINDS;
 	const {
 		commit: ref,
 		caseIds = parsed.cases === undefined
@@ -81,14 +82,14 @@ function publishRun({ plan, specs, repo, install, build, setup }: Publication) {
 }
 
 function prompts(plain: boolean) {
-	const fileOf = (kind: Kind) => join(PROMPTS_DIR, `${plain && kind === 'task' ? 'plain' : kind}.txt`);
+	const fileOf = (kind: Kind) => join(PROMPTS_DIR, `${(plain && PLAIN_PROMPTS[kind]) || kind}.txt`);
 	return Object.fromEntries(KINDS.filter((kind) => existsSync(fileOf(kind))).map((kind) => [kind, readFileSync(fileOf(kind), 'utf8').trim()]));
 }
 
-function assertTaskCases(specs: Record<string, CaseSpec>) {
+function assertPlainCases(specs: Record<string, CaseSpec>) {
 	for (const [caseId, spec] of Object.entries(specs)) {
 		const kind = kindOf(spec, caseId);
-		if (kind !== 'task') throw new Error(`a plain run takes task cases only; case ${caseId} is of kind ${kind}`);
+		if (PLAIN_PROMPTS[kind] === undefined) throw new Error(`a plain run takes task and review cases only; case ${caseId} is of kind ${kind}`);
 	}
 }
 
@@ -97,7 +98,7 @@ export async function prepareRun(request: PrepareRequest) {
 	const commit = resolveCommit(ref);
 	const runId = `${commit}-${utcStamp(now)}`;
 	const specs = Object.fromEntries(caseIds.map((caseId) => [caseId, readCaseSpec(caseId)]));
-	if (plain) assertTaskCases(specs);
+	if (plain) assertPlainCases(specs);
 	const plan = planRun({ runId, commit, model, caseIds, reps, specs, plain });
 	publishRun({ plan, specs, repo, install, build, setup });
 	process.stdout.write(planOutput(runId, plan.branches, prompts(plain)));

@@ -1,5 +1,7 @@
 import { sumChecks } from './checks.ts';
 import { isMeasure, median, medianOrNull, sumOf } from './numbers.ts';
+import { reviewTally } from './review-report.ts';
+import { kindOf } from './spec.ts';
 import type { Aggregate, CaseSpec, HiddenTestCounts, RepResult } from './types.ts';
 
 export const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
@@ -56,6 +58,7 @@ export function aggregateCase(
 		pass: results.every((result) => result.pass === true),
 		passing: results.filter((result) => result.pass === true).length,
 		checks: spec === undefined ? undefined : sumChecks(results, spec),
+		...(spec !== undefined && kindOf(spec) === 'review' ? { review: reviewTally(results, spec) } : {}),
 		hiddenTestCounts: sumHiddenTestCounts(results),
 		judges: results.flatMap((result) => (result.judge ? [result.judge] : [])),
 		judgeNull: results.filter((result) => result.judge === null).length,

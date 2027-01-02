@@ -1,5 +1,6 @@
 import { sumOf } from './numbers.ts';
-import { checkIdsOf, PROCESS_CHECK_IDS } from './spec.ts';
+import { hasFailed, reviewChecks } from './review.ts';
+import { checkIdsOf, kindOf, PROCESS_CHECK_IDS } from './spec.ts';
 import type { Aggregate, CaseSpec, Checks, Judge, RepResult } from './types.ts';
 
 function tally(outcomes: [string, boolean][]) {
@@ -10,8 +11,9 @@ function tally(outcomes: [string, boolean][]) {
 	return checks;
 }
 
-export function checksOf(result: RepResult, spec: Partial<CaseSpec>) {
-	const failedAll = result.timedOut === true || result.state === 'timeout' || result.state === 'error' || result.error !== undefined;
+export function checksOf(result: RepResult, spec: Partial<CaseSpec>): Record<string, boolean> {
+	if (kindOf(spec) === 'review') return reviewChecks(result, spec);
+	const failedAll = hasFailed(result);
 	const passed = (id: string) =>
 		PROCESS_CHECK_IDS.includes(id) ? result.process?.checks?.find((check) => check.id === id)?.pass !== false : result.graders?.[id] === true;
 	const ids = checkIdsOf(spec, result.plain).filter((id) => id !== 'mutation' || 'mutation' in result);

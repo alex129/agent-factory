@@ -5,9 +5,10 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
-import { after, describe, mock, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { configureSecurityReview, createProject, disposeFixtureProjects, filesUnder } from '../scripts/fixture-project.mjs';
+import { resultContent } from '../scripts/review-consolidate/render.ts';
 import { main as mainRaw } from './run.ts';
 import { aggregateCase } from './run/aggregate.ts';
 import { casesAtCommit, kindsOfCases } from './run/cases.ts';
@@ -18,6 +19,7 @@ import { formatDuration, formatTokens } from './run/format.ts';
 import { gradeProcess as gradeProcessRaw } from './run/grade-process.ts';
 import { gradeRep as gradeRepRaw } from './run/grade-rep.ts';
 import { gradeRun as gradeRunRaw } from './run/grade-run.ts';
+import { gradeReview as gradeReviewRep } from './run/review.ts';
 import { gradeScope, gradeTraps, processChecksFromRecords } from './run/graders.ts';
 import { setupHarness } from './run/harness.ts';
 import { gradeHiddenTests as gradeHiddenTestsRaw } from './run/hidden-tests.ts';
@@ -2362,9 +2364,10 @@ describe('prepareRun', () => {
 	test('should list every case when --kinds names every kind', async () => {
 		let entries;
 		await assert.doesNotReject(async () => {
-			({ entries } = await prepareKinds('--kinds', 'task,setup,epic'));
+			({ entries } = await prepareKinds('--kinds', 'task,setup,epic,review'));
 		});
-		assert.equal(entries.length, 13);
+		assert.equal(entries.length, 25);
+		assert.equal(entries.filter((entry) => entry.kind === 'review').length, 12);
 		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 3);
 		assert.equal(entries.filter((entry) => entry.kind === 'epic').length, 1);
 	});
@@ -2379,8 +2382,8 @@ describe('prepareRun', () => {
 		const line = printed.split('\n').find((candidate) => candidate.startsWith('prompts '));
 		assert.notEqual(line, undefined, printed);
 		const prompts = JSON.parse(line.slice('prompts '.length));
-		assert.deepEqual(Object.keys(prompts).sort(), ['epic', 'setup', 'task']);
-		for (const kind of ['task', 'setup', 'epic'])
+		assert.deepEqual(Object.keys(prompts).sort(), ['epic', 'review', 'setup', 'task']);
+		for (const kind of ['task', 'setup', 'epic', 'review'])
 			assert.equal(prompts[kind].trim(), readFileSync(join(EVAL_DIR, 'prompts', `${kind}.txt`), 'utf8').trim(), kind);
 	});
 
@@ -2440,7 +2443,9 @@ describe('prepareRun', () => {
 		const bare = bareRepo();
 		await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1'), { install: noop, build: noop }));
 		const { runId, plan } = readPlan(bare);
-		const caseIds = readdirSync(join(EVAL_DIR, 'cases')).sort();
+		const caseIds = readdirSync(join(EVAL_DIR, 'cases'))
+			.filter((caseId) => JSON.parse(readFileSync(join(EVAL_DIR, 'cases', caseId, 'case.json'), 'utf8')).kind !== 'review')
+			.sort();
 		assert.deepEqual([...(plan.cases ?? [])].sort(), caseIds);
 		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
@@ -5643,8 +5648,8 @@ describe('gradeRun pillars and expectation', () => {
 });
 
 describe('KINDS and kindOf', () => {
-	test('should list task, setup and epic in that order', () => {
-		assert.deepEqual(runModule.KINDS, ['task', 'setup', 'epic']);
+	test('should list task, setup, epic and review in that order', () => {
+		assert.deepEqual(runModule.KINDS, ['task', 'setup', 'epic', 'review']);
 	});
 
 	test('should accept the kind epic', () => {
@@ -5708,7 +5713,7 @@ describe('casesAtCommit', () => {
 		assert.deepEqual(runModule.casesAtCommit(git(repo, 'rev-parse', 'HEAD').trim(), 'setup', repo), []);
 	});
 
-	for (const kind of ['task', 'setup', 'epic']) {
+	for (const kind of ['task', 'setup', 'epic', 'review']) {
 		test(`should fall back to the ${kind} cases of the working tree when the commit does not exist`, () => {
 			const casesDir = join(dirname(fileURLToPath(import.meta.url)), 'cases');
 			const expected = readdirSync(casesDir)
@@ -7120,4 +7125,593 @@ describe('gradeRep plain', () => {
 		assert.deepEqual(Object.keys(plain).sort(), SHARED_CHECKS);
 		assert.deepEqual(Object.keys(harness).sort(), [...SHARED_CHECKS, 'P2', 'P4', 'P5', 'P7', 'result-has-doubt'].sort());
 	});
+});
+
+const REVIEW_PROMPT =
+	'Read .agent-factory/core/roles/orchestrator.md. Run node .agent-factory/bin/orchestrate.mjs panel --change pr-1 --round 1 --base HEAD^ --head HEAD --modes .claude/agent-modes and do exactly what it prints, step after step, until it prints the verdict. Fix nothing and change no code. This run is unattended: nobody answers questions.';
+const REVIEW_PLAIN_PROMPT =
+	'Review the change in the last commit of this branch (git show HEAD). The task it implements is in tasks/EVAL-{n}.md. Write the problems you find to .agent-runs/review.json as a JSON array of objects with file, line, severity (CRITICAL when it must be fixed before merging, WARNING otherwise) and claim; an empty array when there are none. Change no code. This run is unattended: nobody answers questions.';
+const BUG = { files: ['placeOrder.ts'], words: 'already refunded|SECRETWORD' };
+const BUG_FILE = 'apps/api/src/application/placeOrder.ts';
+const OTHER_FILE = 'apps/api/src/domain/Order.ts';
+const BUG_SPEC = { kind: 'review', bug: BUG };
+const CLEAN_SPEC = { kind: 'review' };
+const CONTEXT_FILES = ['context_pr-1.md', 'digest_pr-1_backend.md', 'spec_pr-1.md'];
+
+const findingOf = (severity, claim, { file = BUG_FILE, line = 3, repro = null } = {}) => ({ severity, claim, file, line, repro });
+const reviewResult = (findings, over = {}) => ({ state: 'complete', findings, rejected: [], ...over });
+
+const panelFinding = (id, severity, claim, { file = BUG_FILE, line = 3 } = {}) => ({
+	id,
+	severity,
+	category: 'bug',
+	file,
+	line,
+	claim,
+	evidence: `evidence of ${id}`,
+	rule: null,
+	repro: null,
+	prior: null,
+	reopens: null,
+	sources: ['reviewer_backend'],
+});
+
+function panelFiles({ findings = [], rejected = [] } = {}) {
+	const reported = [...findings, ...rejected].map(({ id: _id, sources: _sources, ...finding }) => finding);
+	return {
+		'.agent-runs/review_pr-1_r1_reviewer_backend.md': `Status: done\n\n\`\`\`json findings\n${JSON.stringify(reported)}\n\`\`\`\n`,
+		'.agent-runs/review_pr-1_r1.md': resultContent(
+			{ change: 'pr-1', round: 1 },
+			{ kept: findings, rejected: rejected.map((finding) => ({ finding, reason: 'SECRETWORD does not happen' })), resolved: [], verdict: 'APPROVED' },
+		),
+	};
+}
+
+const plainFiles = (findings) => ({ '.agent-runs/review.json': JSON.stringify(findings) });
+
+function writeCase(caseId, spec, files = {}) {
+	const caseDir = join(EVAL_DIR, 'cases', caseId);
+	write(caseDir, 'case.json', JSON.stringify(spec));
+	write(caseDir, 'task.md', 'Place orders.\n');
+	for (const [file, content] of Object.entries(files)) write(caseDir, file, content);
+	return caseDir;
+}
+
+function reviewCaseFiles() {
+	return {
+		'seed/apps/api/src/application/seeded.ts': 'export const seeded = 1;\n',
+		'change/apps/api/src/application/placeOrder.ts': 'export const placed = 1;\n',
+		'proof.test.ts': 'SECRETWORD\n',
+		'old_spec_pr-1.md': 'not context\n',
+		'spec_pr-1.md.bak': 'not context\n',
+		...Object.fromEntries(CONTEXT_FILES.map((name) => [name, `neutral ${name}\n`])),
+	};
+}
+
+const REVIEW_CASES = ['C990', 'C991'];
+
+function withReviewCases() {
+	before(() => {
+		writeCase('C990', { kind: 'review', seed: 'seed', bug: BUG }, reviewCaseFiles());
+		writeCase('C991', { kind: 'review', seed: 'seed' }, reviewCaseFiles());
+	});
+	after(() => {
+		for (const caseId of REVIEW_CASES) rmSync(join(EVAL_DIR, 'cases', caseId), { recursive: true, force: true });
+	});
+}
+
+describe('checksOf review', () => {
+	for (const [name, finding, expected] of [
+		['a matching WARNING', findingOf('WARNING', 'The order is already refunded'), { caught: true, caughtCritical: false }],
+		['a matching CRITICAL', findingOf('CRITICAL', 'The order is already refunded'), { caught: true, caughtCritical: true }],
+		['the words in another case', findingOf('CRITICAL', 'ALREADY Refunded'), { caught: true, caughtCritical: true }],
+		[
+			'the words only in the repro',
+			findingOf('WARNING', 'Bad input', { repro: 'the order is already refunded' }),
+			{ caught: true, caughtCritical: false },
+		],
+		['another finding in the same file', findingOf('CRITICAL', 'No id is checked'), { caught: false, caughtCritical: false }],
+		['the words in another file', findingOf('CRITICAL', 'already refunded', { file: OTHER_FILE }), { caught: false, caughtCritical: false }],
+	]) {
+		test(`should report ${JSON.stringify(expected)} when a bug rep has ${name}`, () => {
+			assert.deepEqual(checksOf(reviewResult([finding]), BUG_SPEC), expected);
+		});
+	}
+
+	test('should miss a bug that only the rejected findings name when the verifier refuted it', () => {
+		const result = reviewResult([], { rejected: [findingOf('CRITICAL', 'already refunded')] });
+		assert.deepEqual(checksOf(result, BUG_SPEC), { caught: false, caughtCritical: false });
+	});
+
+	test('should fail noCritical when a clean rep has a CRITICAL', () => {
+		assert.deepEqual(checksOf(reviewResult([findingOf('CRITICAL', 'x')]), CLEAN_SPEC), { noCritical: false });
+	});
+
+	test('should pass noCritical when a clean rep has only WARNINGs', () => {
+		assert.deepEqual(checksOf(reviewResult([findingOf('WARNING', 'x')]), CLEAN_SPEC), { noCritical: true });
+	});
+
+	for (const state of ['error', 'timeout']) {
+		test(`should count no check when a review rep ended in ${state}`, () => {
+			assert.deepEqual(checksOf({ state, timedOut: state === 'timeout' }, BUG_SPEC), {});
+		});
+	}
+});
+
+describe('gradeReview', () => {
+	const gradeFiles = async (files, { spec = BUG_SPEC, plain = false } = {}) => {
+		const workdir = baseWorkdir();
+		commitFiles(workdir, 'chore: eval run', { '.agent-runs/usage.json': JSON.stringify(PLAIN_USAGE), ...files });
+		return gradeReviewRep({ caseId: 'C1', spec, workdir, plain });
+	};
+
+	for (const [field, finding] of [
+		['claim', panelFinding('F1', 'WARNING', 'The order is already\nrefunded')],
+		['repro', { ...panelFinding('F1', 'WARNING', 'Bad input'), repro: 'the order is already\r\n  refunded' }],
+	]) {
+		test(`should catch the bug when a line break splits the words in the ${field} of a panel finding`, async () => {
+			const spec = { kind: 'review', bug: { ...BUG, words: 'already.*refunded' } };
+			const result = await gradeFiles(panelFiles({ findings: [finding] }), { spec });
+			assert.deepEqual(result.graders, { caught: true, caughtCritical: false });
+		});
+	}
+
+	test('should keep a null repro when a panel finding has none', async () => {
+		const result = await gradeFiles(panelFiles({ findings: [panelFinding('F1', 'WARNING', 'x')] }));
+		assert.equal(result.findings[0].repro, null);
+	});
+
+	test('should read the severity of a refuted finding when its id has two digits', async () => {
+		const kept = Array.from({ length: 11 }, (_, index) => panelFinding(`F${index + 1}`, 'WARNING', `claim${index}`));
+		const result = await gradeFiles(panelFiles({ findings: kept, rejected: [panelFinding('F12', 'CRITICAL', 'other')] }));
+		assert.deepEqual(
+			result.rejected.map(({ severity, claim }) => ({ severity, claim })),
+			[{ severity: 'CRITICAL', claim: 'other' }],
+		);
+	});
+
+	test('should keep the whole claim of a refuted finding when it holds a dash', async () => {
+		const result = await gradeFiles(panelFiles({ rejected: [panelFinding('F1', 'CRITICAL', 'refunded — twice — here')] }));
+		assert.deepEqual(
+			result.rejected.map(({ claim }) => claim),
+			['refunded — twice — here'],
+		);
+	});
+
+	test('should list both findings when the verifier refuted two', async () => {
+		const rejected = [panelFinding('F1', 'CRITICAL', 'first'), panelFinding('F2', 'WARNING', 'second', { file: OTHER_FILE, line: 9 })];
+		const result = await gradeFiles(panelFiles({ rejected }));
+		assert.deepEqual(
+			result.rejected.map(({ file, line, claim }) => ({ file, line, claim })),
+			[
+				{ file: BUG_FILE, line: 3, claim: 'first' },
+				{ file: OTHER_FILE, line: 9, claim: 'second' },
+			],
+		);
+	});
+
+	test('should not read a finding from a line of the rejected section that only holds one further in', async () => {
+		const text = '### Rejected\nsee - F1 — a.ts:3 — x — reason: y\n\n### Verdict: APPROVED\n\n```json findings\n[]\n```\n';
+		const result = await gradeFiles({ '.agent-runs/review_pr-1_r1.md': text });
+		assert.equal(result.state, 'complete');
+		assert.deepEqual(result.rejected, []);
+	});
+
+	test('should read the findings block of the round result and pass the bug rep when it names the bug', async () => {
+		const result = await gradeFiles(panelFiles({ findings: [panelFinding('F1', 'WARNING', 'already refunded')] }));
+		assert.equal(result.state, 'complete');
+		assert.equal(result.pass, true);
+		assert.deepEqual(result.graders, { caught: true, caughtCritical: false });
+		assert.deepEqual(
+			result.findings.map(({ file, line, severity, claim }) => ({ file, line, severity, claim })),
+			[{ file: BUG_FILE, line: 3, severity: 'WARNING', claim: 'already refunded' }],
+		);
+	});
+
+	test('should take tokens, time and cost from usage.json when a panel rep finishes with no code change', async () => {
+		const { tokens, timeMs, costUsd } = await gradeFiles(panelFiles(), { spec: CLEAN_SPEC });
+		assert.deepEqual({ tokens, timeMs, costUsd }, { tokens: PLAIN_TOKENS, timeMs: 123_000, costUsd: 1.25 });
+	});
+
+	test('should store the refuted finding apart with its severity and miss the bug when only the verifier rejected it', async () => {
+		const result = await gradeFiles(panelFiles({ rejected: [panelFinding('F1', 'CRITICAL', 'already refunded')] }));
+		assert.equal(result.pass, false);
+		assert.deepEqual(result.graders, { caught: false, caughtCritical: false });
+		assert.deepEqual(
+			result.rejected.map(({ file, line, severity, claim }) => ({ file, line, severity, claim })),
+			[{ file: BUG_FILE, line: 3, severity: 'CRITICAL', claim: 'already refunded' }],
+		);
+	});
+
+	test('should fail a clean rep when the panel reports a CRITICAL', async () => {
+		const result = await gradeFiles(panelFiles({ findings: [panelFinding('F1', 'CRITICAL', 'x')] }), { spec: CLEAN_SPEC });
+		assert.equal(result.state, 'complete');
+		assert.equal(result.pass, false);
+	});
+
+	for (const [shape, files] of [
+		['is missing', {}],
+		['has no Verdict line', { '.agent-runs/review_pr-1_r1.md': '```json findings\n[]\n```\n' }],
+		['has no findings block', { '.agent-runs/review_pr-1_r1.md': '### Verdict: APPROVED\n' }],
+	]) {
+		test(`should fail the rep as an error naming the file when the round result ${shape}`, async () => {
+			const result = await gradeFiles(files, { spec: CLEAN_SPEC });
+			assert.equal(result.state, 'error');
+			assert.equal(result.pass, false);
+			assert.match(result.error, /review_pr-1_r1\.md/);
+		});
+	}
+
+	test('should read the plain findings from review.json when the run is plain', async () => {
+		const result = await gradeFiles(plainFiles([findingOf('CRITICAL', 'already refunded')]), { plain: true });
+		assert.equal(result.state, 'complete');
+		assert.equal(result.plain, true);
+		assert.deepEqual(result.graders, { caught: true, caughtCritical: true });
+	});
+
+	for (const [shape, files] of [
+		['is missing', {}],
+		['is not JSON', { '.agent-runs/review.json': 'none found\n' }],
+		['is not an array', { '.agent-runs/review.json': '{}' }],
+		['has another severity', plainFiles([findingOf('BLOCKER', 'x')])],
+		['lacks a claim', plainFiles([{ file: BUG_FILE, severity: 'WARNING' }])],
+		['lacks a file', plainFiles([{ claim: 'x', severity: 'WARNING' }])],
+	]) {
+		test(`should fail the plain rep as an error naming the file when review.json ${shape}`, async () => {
+			const result = await gradeFiles(files, { spec: CLEAN_SPEC, plain: true });
+			assert.equal(result.state, 'error');
+			assert.equal(result.pass, false);
+			assert.match(result.error, /review\.json/);
+		});
+	}
+});
+
+describe('prepareRun review', () => {
+	withReviewCases();
+	const args = (bare, ...rest) => ['prepare', '--commit', 'HEAD', '--repo', bare, '--reps', '1', '--model', 'model-x', ...rest];
+	const prepared = {};
+	const prepareSide = (plain) => {
+		prepared[plain] ??= (async () => {
+			const bare = bareRepo();
+			const flags = plain ? ['--plain'] : [];
+			const printed = await withSilencedStdout(() => main(args(bare, '--cases', 'C990', ...flags), { install: noop, build: writeFullHarness }));
+			const { runId } = readPlan(bare);
+			const branch = `run/${runId}/C990/rep-1`;
+			return { bare, printed, branch, root: `${branch}~1` };
+		})();
+		return prepared[plain];
+	};
+
+	for (const plain of [false, true]) {
+		const side = plain ? 'plain' : 'panel';
+
+		test(`should give the ${side} branch a root commit and an eval base commit that holds only the change`, async () => {
+			const { bare, branch, root } = await prepareSide(plain);
+			assert.equal(softGit(bare, 'rev-list', '--count', branch), '2');
+			assert.doesNotMatch(softGit(bare, 'log', '-1', '--format=%s', root), /^eval base/);
+			assert.equal(softGit(bare, 'log', '-1', '--format=%s', branch), 'eval base C990');
+			assert.equal(softGit(bare, 'log', '-1', '--format=%(trailers:key=Eval-Branch,valueonly)', branch), branch);
+			assert.equal(softGit(bare, 'diff', '--name-only', root, branch), 'apps/api/src/application/placeOrder.ts');
+			const files = remoteFiles(bare, root);
+			for (const file of ['tasks/EVAL-990.md', 'apps/api/src/application/seeded.ts']) assert.ok(files.includes(file), file);
+		});
+
+		test(`should keep the answer of the case out of the files and messages of the ${side} branch`, async () => {
+			const { bare, branch, root } = await prepareSide(plain);
+			assert.equal(softGit(bare, 'rev-list', '--count', branch), '2');
+			for (const commit of [root, branch]) {
+				const files = remoteFiles(bare, commit);
+				assert.equal(files.filter((file) => /(^|\/)(case\.json|proof\.test\.ts)$/.test(file) && !file.startsWith('agent-factory/')).length, 0);
+				assert.doesNotMatch(softGit(bare, 'log', '-1', '--format=%B', commit), /SECRETWORD|already refunded/);
+				assert.equal(softGit(bare, 'grep', '-l', 'SECRETWORD', commit), '');
+			}
+		});
+	}
+
+	test('should copy the digest, spec and context of the case into .agent-runs of the root commit on the panel side', async () => {
+		const { bare, root } = await prepareSide(false);
+		const files = remoteFiles(bare, root);
+		assert.deepEqual(
+			files.filter((file) => file.startsWith('.agent-runs/')),
+			CONTEXT_FILES.map((name) => `.agent-runs/${name}`),
+		);
+		assert.ok(files.includes('CLAUDE.md'));
+		assert.equal(remoteFile(bare, root, '.agent-runs/spec_pr-1.md'), 'neutral spec_pr-1.md\n');
+	});
+
+	for (const file of ['old_spec_pr-1.md', 'spec_pr-1.md.bak']) {
+		test(`should not copy the case file ${file} into .agent-runs`, async () => {
+			const { bare, root } = await prepareSide(false);
+			assert.equal(remoteFiles(bare, root).includes(`.agent-runs/${file}`), false);
+		});
+	}
+
+	test('should put none of the harness files nor .agent-runs in either commit of the plain side', async () => {
+		const { bare, branch, root } = await prepareSide(true);
+		for (const commit of [root, branch]) {
+			const files = remoteFiles(bare, commit);
+			assert.deepEqual(
+				files.filter((file) => /^(\.agent-runs|\.claude|\.codex|\.agent-factory|harness|agent-factory)\/|CLAUDE\.md$|AGENTS\.md$/.test(file)),
+				[],
+			);
+		}
+		assert.equal(softGit(bare, 'rev-list', '--count', branch), '2');
+	});
+
+	for (const [plain, prompt, file] of [
+		[false, REVIEW_PROMPT, 'review.txt'],
+		[true, REVIEW_PLAIN_PROMPT, 'review-plain.txt'],
+	]) {
+		test(`should print the text of ${file} under the key review of the prompts line`, async () => {
+			const { printed } = await prepareSide(plain);
+			const line = printed.split('\n').find((candidate) => candidate.startsWith('prompts '));
+			assert.equal(JSON.parse(line.slice('prompts '.length)).review, prompt);
+		});
+
+		test(`should hold exactly the prompt of the spec in evals/prompts/${file}`, () => {
+			const path = join(EVAL_DIR, 'prompts', file);
+			assert.equal(existsSync(path) ? readFileSync(path, 'utf8').trimEnd() : undefined, prompt);
+		});
+	}
+
+	test('should leave the review cases out of a run that names no kinds and no cases', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() => main(args(bare), { install: noop, build: noop }));
+		const { plan } = readPlan(bare);
+		assert.deepEqual(
+			plan.cases.filter((caseId) => REVIEW_CASES.includes(caseId)),
+			[],
+		);
+		assert.ok(plan.cases.includes('C1'));
+	});
+
+	for (const flags of [
+		['--kinds', 'review'],
+		['--plain', '--kinds', 'review'],
+	]) {
+		test(`should take the cases C21 to C32 and the review cases when ${flags.join(' ')}`, async () => {
+			const bare = bareRepo();
+			await withSilencedStdout(() => main(args(bare, ...flags), { install: noop, build: noop }));
+			const { plan } = readPlan(bare);
+			const expected = [...Array.from({ length: 12 }, (_, index) => `C${index + 21}`), ...REVIEW_CASES];
+			assert.deepEqual([...plan.cases].sort(), expected.sort());
+			assert.equal(
+				plan.branches.every((entry) => entry.kind === 'review'),
+				true,
+			);
+		});
+	}
+});
+
+describe('gradeRun review', () => {
+	withReviewCases();
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026050100000${counter++}`;
+
+	function pushReviewRep(bare, runId, caseId, { rep, files = {}, finished = true }) {
+		const workdir = baseWorkdir(caseId);
+		if (finished) commitFiles(workdir, 'chore: eval run', { '.agent-runs/usage.json': JSON.stringify(PLAIN_USAGE), ...files });
+		git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
+	}
+
+	async function gradeReview(reps, { plain, args = [], before: stored = {}, install = noop } = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		const branches = [];
+		for (const [caseId, list] of Object.entries(reps)) {
+			list.forEach((spec, index) => {
+				pushReviewRep(bare, runId, caseId, { rep: index + 1, ...spec });
+				branches.push({ caseId, rep: index + 1, kind: 'review', branch: `run/${runId}/${caseId}/rep-${index + 1}` });
+			});
+		}
+		const count = Math.max(...Object.values(reps).map((list) => list.length));
+		const plan = { runId, commit: runId.slice(0, 12), model: 'claude-sonnet-5-5', cases: Object.keys(reps), reps: count, branches, plain };
+		pushToMain(bare, { ...stored, [`runs/${runId}/plan.json`]: `${JSON.stringify(plan)}\n` });
+		const grade = () => withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, ...args], { install, onMain, casesAt }));
+		const printed = await grade();
+		const resultOf = (caseId, rep) => JSON.parse(remoteFile(bare, 'main', `results/${runId}/${caseId}/rep-${rep}/result.json`) || '{}');
+		const summary = () => remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		return { bare, runId, printed, resultOf, summary, grade };
+	}
+
+	const fullRun = {
+		C990: [
+			{ files: panelFiles({ findings: [panelFinding('F1', 'CRITICAL', 'already refunded'), panelFinding('F2', 'WARNING', 'no id check')] }) },
+			{ files: panelFiles({ rejected: [panelFinding('F1', 'CRITICAL', 'already refunded', { line: 7 })] }) },
+			{},
+		],
+		C991: [
+			{
+				files: panelFiles({
+					findings: [panelFinding('F1', 'CRITICAL', 'wrong total', { file: OTHER_FILE, line: 9 }), panelFinding('F2', 'WARNING', 'naming')],
+				}),
+			},
+			{ files: panelFiles() },
+			{ finished: false },
+		],
+	};
+	let graded;
+	const gradeFull = () => {
+		graded ??= gradeReview(fullRun);
+		return graded;
+	};
+
+	test('should read timeout when nothing was pushed after the eval base', async () => {
+		const { resultOf } = await gradeFull();
+		assert.equal(resultOf('C991', 3).state, 'timeout');
+		assert.equal(resultOf('C990', 3).state, 'error');
+	});
+
+	test('should write the figures of the review section of the summary', async () => {
+		const { summary } = await gradeFull();
+		const section = sectionOf(summary(), 'review') ?? '';
+		for (const line of [
+			'Bugs caught: 1/2 at any severity, 1/2 as CRITICAL',
+			'Clean reviews with a CRITICAL: 1/2 (1 CRITICAL)',
+			'WARNINGs: 2',
+			'Failed reps: 2',
+			'Cost: $6.25 total, $1.25 per review',
+		])
+			assert.ok(section.split('\n').includes(line), `${line}\n${section}`);
+	});
+
+	test('should list the unmatched findings, the CRITICALs on clean changes and the refuted bugs for a person', async () => {
+		const { summary } = await gradeFull();
+		const section = sectionOf(summary(), 'review') ?? '';
+		const listOf = (title) => section.split(`${title}:\n`)[1]?.split('\n\n')[0];
+		assert.equal(listOf('Unmatched findings on the files of a bug'), `- C990 rep 1 WARNING ${BUG_FILE}:3 — no id check`);
+		assert.equal(listOf('CRITICAL findings on clean changes'), `- C991 rep 1 CRITICAL ${OTHER_FILE}:9 — wrong total`);
+		assert.equal(listOf('Refuted bugs'), `- C990 rep 2 CRITICAL ${BUG_FILE}:7 — already refunded`);
+	});
+
+	test('should print the same figures in Spanish in the terminal summary', async () => {
+		const { printed } = await gradeFull();
+		for (const line of [
+			'Bugs detectados: 1/2 con cualquier severidad, 1/2 como CRITICAL',
+			'Cambios limpios con un CRITICAL: 1/2 (1 CRITICAL)',
+			'WARNINGs: 2',
+			'Repeticiones fallidas: 2',
+			'Coste: 6,25 $ total, 1,25 $ por revisión',
+		])
+			assert.ok(printed.includes(line), `${line}\n${printed}`);
+	});
+
+	test('should grade the stored branches again with corrected words and need no new run', async () => {
+		const { resultOf, grade } = await gradeReview({ C990: [{ files: panelFiles({ findings: [panelFinding('F1', 'WARNING', 'no id check')] }) }] });
+		assert.equal(resultOf('C990', 1).pass, false);
+		writeCase('C990', { kind: 'review', seed: 'seed', bug: { ...BUG, words: 'no id' } }, reviewCaseFiles());
+		try {
+			await grade();
+			assert.equal(resultOf('C990', 1).pass, true);
+		} finally {
+			writeCase('C990', { kind: 'review', seed: 'seed', bug: BUG }, reviewCaseFiles());
+		}
+	});
+
+	test('should not install nor store a judge key when a review run is graded with --judge-dir', async () => {
+		const judgeDir = tempDir('eval-judge-dir-');
+		const install = () => {
+			throw new Error('a review rep installs nothing');
+		};
+		const { resultOf } = await gradeReview(
+			{ C991: [{ files: panelFiles() }] },
+			{ args: ['--judge-dir', judgeDir, '--judge-model', JUDGE_MODEL], install },
+		);
+		assert.equal(resultOf('C991', 1).state, 'complete');
+		assert.equal('judge' in resultOf('C991', 1), false);
+		assert.equal('judgeError' in resultOf('C991', 1), false);
+	});
+
+	test('should compare the checks of a plain run with the stored findings of a panel baseline', async () => {
+		const baselineId = '999999999999-20260101000000';
+		const stored = {
+			rep: 1,
+			model: 'claude-sonnet-5-5',
+			state: 'complete',
+			pass: false,
+			graders: {},
+			findings: [],
+			rejected: [],
+			tokens: 1,
+			costUsd: 1,
+		};
+		const { summary } = await gradeReview(
+			{ C990: [{ files: plainFiles([findingOf('WARNING', 'already refunded')]) }] },
+			{ plain: true, args: ['--baseline', baselineId], before: { [`results/${baselineId}/C990/rep-1/result.json`]: JSON.stringify(stored) } },
+		);
+		const cell = summaryRow(sectionOf(summary(), 'review'), 'C990')['failed checks'];
+		assert.equal(cell, 'caughtCritical 1/1 (baseline 1/1)');
+		assert.match(summary(), /^\| quality \| /m);
+	});
+});
+
+describe('judge review', () => {
+	withReviewCases();
+
+	test('should write nothing and fetch no branch when the case is of kind review', async () => {
+		const out = join(tempDir('eval-judge-out-'), 'judge.json');
+		const repo = join(tempDir('eval-judge-repo-'), 'none');
+		await assert.doesNotReject(() => main(['judge', '--run', 'r', '--case', 'C990', '--rep', '1', '--model', 'm', '--out', out, '--repo', repo]));
+		assert.equal(existsSync(out), false);
+	});
+});
+
+describe('evals workflow review', () => {
+	const workflow = parseYaml(readFileSync(resolve(EVAL_DIR, '../.github/workflows/evals.yml'), 'utf8'));
+	const { rep, judge } = workflow.jobs;
+	const stepsRunning = (kind, plain, filter) =>
+		rep.steps
+			.filter(filter)
+			.filter((step) => new Function('always', 'matrix', 'inputs', `return ${step.if};`)(() => true, { kind }, { plain }))
+			.map((step) => step.name);
+	const pushes = (step) => step.name?.startsWith('Push ');
+
+	for (const [kind, plain, expected] of [
+		['review', false, 1],
+		['review', true, 1],
+		['setup', false, 1],
+		['task', false, 0],
+		['task', true, 1],
+	]) {
+		test(`should run ${expected} push step in a ${kind} rep with plain ${plain}`, () => {
+			const ran = stepsRunning(kind, plain, pushes);
+			assert.equal(ran.length, expected, ran.join());
+			if (plain) assert.deepEqual(ran, ['Push plain run']);
+		});
+	}
+
+	for (const [kind, depth] of [
+		['review', 2],
+		['task', 1],
+		['setup', 1],
+		['epic', 1],
+	]) {
+		test(`should check out depth ${depth} in a ${kind} rep`, () => {
+			const checkout = rep.steps.find((step) => step.uses?.startsWith('actions/checkout'));
+			const expression = String(checkout.with['fetch-depth'] ?? 1).replace(/^\$\{\{(.*)\}\}$/s, '$1');
+			assert.equal(new Function('matrix', `return ${expression};`)({ kind }), depth);
+		});
+	}
+
+	for (const [kind, plain] of [
+		['review', false],
+		['setup', false],
+		['task', true],
+	]) {
+		test(`should store usage.json when the session of a ${kind} rep with plain ${plain} runs`, () => {
+			const root = tempDir('eval-workflow-');
+			write(root, 'claude', '#!/bin/sh\necho report\n');
+			chmodSync(join(root, 'claude'), 0o755);
+			const script = rep.steps.find((step) => step.name === 'Run task').run;
+			const env = {
+				PATH: `${root}${delimiter}${process.env.PATH}`,
+				RUNNER_TEMP: root,
+				CASE: 'C21',
+				PROMPT: 'p',
+				MODEL: 'm',
+				KIND: kind,
+				PLAIN: String(plain),
+			};
+			execFileSync('bash', ['-c', script], { env });
+			assert.equal(existsSync(join(root, 'usage.json')), true);
+		});
+	}
+
+	for (const [kinds, judged] of [
+		[['review'], false],
+		[['review', 'task'], true],
+		[['task'], true],
+	]) {
+		test(`should ${judged ? 'run' : 'skip'} the judge job when the matrix has the kinds ${kinds.join()}`, () => {
+			const matrix = JSON.stringify({ include: kinds.map((kind) => ({ case: 'C1', rep: 1, kind })) });
+			const expression = judge.if.replaceAll('needs.prepare.outputs', 'outputs');
+			const runs = new Function('always', 'contains', 'outputs', 'inputs', `return ${expression};`)(
+				() => true,
+				(text, part) => text.includes(part),
+				{ run: 'r', matrix },
+				{ plain: false, kinds: kinds.join() },
+			);
+			assert.equal(Boolean(runs), judged);
+		});
+	}
 });

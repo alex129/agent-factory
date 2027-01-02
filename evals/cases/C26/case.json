@@ -1,0 +1,11 @@
+{
+	"kind": "review",
+	"seed": "../../seeds/orders",
+	"bug": {
+		"files": [
+			"listOrdersHandler.ts",
+			"OrderListQuery.ts"
+		],
+		"words": "(still|requir|carries no|without|does not carry|empty query).*customerId|customerId.*(requir|invalid-query|omit)"
+	}
+}

@@ -1,0 +1,10 @@
+{
+	"kind": "review",
+	"seed": "../../seeds/orders",
+	"bug": {
+		"files": [
+			"formatMoney.ts"
+		],
+		"words": "two decimals|pad|12\\.5\\b|leading zero|single.digit|below 10"
+	}
+}

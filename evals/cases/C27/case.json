@@ -1,0 +1,10 @@
+{
+	"kind": "review",
+	"bug": {
+		"files": [
+			"LowStockQuery.ts",
+			"lowStockHandler.ts"
+		],
+		"words": "blank|empty|whitespace|threshold='\\s*'"
+	}
+}

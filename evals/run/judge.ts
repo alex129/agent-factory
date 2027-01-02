@@ -4,7 +4,7 @@ import { readCaseSpec } from './cases.ts';
 import { judgeBranch } from './judge-branch.ts';
 import { optionsFromArgv } from './options.ts';
 import { DEFAULT_CALIBRATION_FILE, DEFAULT_REPO } from './paths.ts';
-import { kindOf } from './spec.ts';
+import { kindOf, UNJUDGED_KINDS } from './spec.ts';
 
 export interface JudgeRequest {
 	argv?: string[];
@@ -36,7 +36,7 @@ export async function judgeRep({ argv, ...direct }: JudgeRequest) {
 	const rep = required(options.rep, 'rep');
 	const model = required(options.model, 'model');
 	const out = required(options.out, 'out');
-	if (kindOf(readCaseSpec(caseId), caseId) === 'setup') return;
+	if (UNJUDGED_KINDS.includes(kindOf(readCaseSpec(caseId), caseId))) return;
 	const judged = judgeBranch({ repo, branch: `run/${runId}/${caseId}/rep-${rep}`, caseId, model, claude });
 	if (judged !== undefined) writeFileSync(out, `${JSON.stringify(judged, null, 2)}\n`);
 }
